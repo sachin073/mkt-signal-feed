@@ -1,2 +1,9 @@
 # mkt-signal-feed
-Read feeds from Telegram, X and more, filter the noise, and send curated updates.
+
+Reads posts from selected Telegram channels, filters the noise, and posts a short curated digest.
+
+Status: design stage. No code yet.
+
+- [Design](docs/DESIGN.md)
+- [Task plan](docs/TASKS.md)
+- [Working rules](WORKING-RULES.md)
