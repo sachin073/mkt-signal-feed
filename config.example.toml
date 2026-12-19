@@ -1,0 +1,46 @@
+# Copy this file to config.toml and edit it.
+# The bot token is secret. Put it in .env as TELEGRAM_BOT_TOKEN=... (see .env.example).
+
+[telegram]
+# Official Telegram Bot API base URL. Keep the default for real use.
+# Tests point this to a local fake server.
+api_base = "https://api.telegram.org"
+
+[schedule]
+# Digest timing is configurable here. The `run` command will read it later.
+# How often a digest is sent, in minutes. 60 = hourly, 1440 = daily.
+digest_interval_minutes = 1440
+# How often `run` polls for new posts, in seconds.
+poll_interval_seconds = 60
+
+[storage]
+# SQLite database file, relative to the project root.
+db_path = "data/signalfeed.db"
+
+[digest]
+# Target Telegram channel for the digest. Use @username or a numeric chat id.
+# The bot must be an admin in this channel.
+target_chat = ""
+# Maximum items in one digest.
+max_items = 10
+# Only posts from the last X hours go in a digest.
+window_hours = 24
+
+[ocr]
+# Extract text from PDF and image posts with Docling + RapidOCR.
+# Run `ocr` after `poll`. The `send` digest uses the text when a post has no caption.
+enabled = true
+# Files downloaded from Telegram are saved here, relative to the project root.
+media_dir = "data/media"
+
+[twitter]
+# Read recent posts from X (Twitter) users with the official X API v2.
+# Needs a paid API bearer token in .env as TWITTER_BEARER_TOKEN=...
+# The bot token is still needed for poll and send.
+enabled = false
+# X API v2 base URL. Keep the default for real use; tests point this to a fake server.
+api_base = "https://api.x.com/2"
+# Handles to read. Write them without @.
+users = []
+# Posts to ask for per user in one poll. Range 5 to 100, default 10.
+max_results = 10

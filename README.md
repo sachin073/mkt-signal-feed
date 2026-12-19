@@ -1,9 +1,187 @@
 # mkt-signal-feed
 
-Reads posts from selected Telegram channels, filters the noise, and posts a short curated digest.
+Reads posts from Telegram channels and X (Twitter) users, extracts text from PDF files and images with OCR, builds a short digest, and sends it to a target Telegram channel.
 
-Status: design stage. No code yet.
-
+- [Working features infographic](docs/WORKING-FEATURES.md)
 - [Design](docs/DESIGN.md)
+- [OCR and digest flow](docs/FLOW.md)
 - [Task plan](docs/TASKS.md)
+- [Ticket board](https://github.com/users/sachin073/projects/3)
 - [Working rules](WORKING-RULES.md)
+
+## Status
+
+| Goal | State |
+| --- | --- |
+| Read Telegram channel posts (Bot API) | Done. Real poll works. |
+| Read X (Twitter) posts of listed users | Code done. Needs a paid X API bearer token to test. |
+| OCR for PDF and image posts | Done with Docling + RapidOCR. |
+| Digest and send | Done. Digest format: `title \| description \| media file name \| Source: <url>`. Real send not tested yet. |
+| Parse and filter (M2) | Planned. Digest reads `raw_posts` directly now. |
+| Knowledge base (vector DB) + RAG | Planned (M5). |
+| LLM digest, local or cloud | Planned (M6). |
+| Mobile web app | Planned (M7). |
+| Nightly run (`run` command) | Planned (M4). |
+
+## Code layout (layers)
+
+```
+src/signalfeed/
+  __main__.py              entry point: calls controllers.cli.main
+  controllers/cli.py       command line controller: parse args, print output
+  services/                business logic
+    ingest.py              poll once: fetch, save, commit
+    digest.py              build digest messages (split at 4096 chars)
+    deliver.py             choose unsent posts, send digest, save sent items
+    ocr.py                 download media, extract text with Docling
+  sources/                 turn API data into RawPost objects
+    base.py                PostSource interface
+    telegram.py            Telegram channel posts
+    twitter.py             X (Twitter) user posts
+  clients/                 raw HTTP API clients only
+    telegram.py            Telegram Bot API
+    twitter.py             X (Twitter) API v2
+  persistence/store.py     SQLite storage
+  config.py                config.toml + .env loader
+  models.py                RawPost model
+  logs.py                  logging setup (stderr + file)
+  guardrail.py             block secrets before any LLM call
+```
+
+Rule of thumb: controllers do not call clients directly. They call services. Sources use clients and the store. Only `persistence/store.py` touches SQLite.
+
+## Setup
+
+Needs Python 3.12+ (uv finds or downloads it) and [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync
+cp .env.example .env                    # put your secrets here (never commit .env)
+cp config.example.toml config.toml      # edit your channels and settings
+git config core.hooksPath .githooks     # block plain-text secrets on commit and push
+```
+
+Check the install:
+
+```bash
+uv run signalfeed --version
+uv run python -m unittest discover -s tests/unit -v
+```
+
+OCR uses [Docling](https://docling-project.github.io/docling/) with RapidOCR on onnxruntime. Docling uses CUDA when PyTorch sees a GPU, and falls back to CPU. The project installs `docling[rapidocr]` from PyPI, which brings the CUDA PyTorch build. The first `ocr` run downloads the Docling models (about 0.5 GB or more) to the user cache. After that it runs offline. See [docs/FLOW.md](docs/FLOW.md) for the full OCR and digest flow.
+
+## Configuration
+
+Secrets go in `.env` (ignored by git). Settings go in `config.toml` (also ignored).
+
+`.env` keys:
+
+| Key | When needed |
+| --- | --- |
+| `TELEGRAM_BOT_TOKEN` | Always. Token from @BotFather. |
+| `TWITTER_BEARER_TOKEN` | Only when `[twitter] enabled = true`. Paid X API v2 token. |
+
+`config.toml` sections:
+
+| Section | Key | Default | What it does |
+| --- | --- | --- | --- |
+| `[telegram]` | `api_base` | `https://api.telegram.org` | Official Bot API URL. Tests point it to a fake server. |
+| `[schedule]` | `digest_interval_minutes` | `1440` | Digest period (daily). For the future `run` command. |
+| `[schedule]` | `poll_interval_seconds` | `60` | Poll period. For the future `run` command. |
+| `[storage]` | `db_path` | `data/signalfeed.db` | SQLite file. |
+| `[digest]` | `target_chat` | `""` | Target channel: `@username` or numeric id (`-100...`). Not a channel title. |
+| `[digest]` | `max_items` | `10` | Item limit for `send` (not used by `digest`). |
+| `[digest]` | `window_hours` | `24` | Time window for `send` (not used by `digest`). |
+| `[ocr]` | `enabled` | `true` | Turn OCR on or off. |
+| `[ocr]` | `media_dir` | `data/media` | Where Telegram files are saved. |
+| `[twitter]` | `enabled` | `false` | Read X posts with `poll`. Needs `TWITTER_BEARER_TOKEN`. |
+| `[twitter]` | `api_base` | `https://api.x.com/2` | X API v2 URL. |
+| `[twitter]` | `users` | `[]` | Handles to read, without `@`. |
+| `[twitter]` | `max_results` | `10` | Posts asked per user per poll (5 to 100). |
+
+Use `--config path/to/config.toml` on any command to pick another config file.
+
+## How ingestion works
+
+### Telegram (Bot API)
+
+The bot reads posts from channels where it is an admin. Telegram sends these posts as `channel_post` updates. `poll` fetches them with `getUpdates`, saves them to `raw_posts` in SQLite, and drops duplicates by channel + message id. The update offset is saved in the `meta` table, so a second `poll` adds 0 new posts.
+
+The bot must be an admin in the source channel. Telegram does not send old posts: post a new message after you add the bot as admin.
+
+### X (Twitter)
+
+`poll` reads recent posts from the handles in `[twitter] users` with the official X API v2. This needs a paid X API bearer token.
+
+1. Put `TWITTER_BEARER_TOKEN=...` in `.env`.
+2. In `config.toml`, set `[twitter] enabled = true` and `users = ["handle1", "handle2"]` (no `@`).
+3. Run `poll`. It prints `poll [telegram]: ...` and `poll [twitter]: ...` so you see each source.
+
+X posts get `Source: https://x.com/<handle>/status/<id>` in the digest. The newest tweet id per user is saved in `meta`, so a second `poll` adds 0 new posts. X photos are not downloaded for OCR yet.
+
+## Commands
+
+Run commands in the project root, in WSL Ubuntu. Use `uv run python -m signalfeed <command>` or `uv run signalfeed <command>`.
+
+- `poll` — fetch new posts from Telegram and, when enabled, X. Prints per-source counts and a total.
+  ```text
+  poll [telegram]: fetched 0, saved 0 new
+  poll [twitter]: fetched 2, saved 2 new
+  poll done: fetched 2, saved 2 new
+  ```
+- `ocr` — download PDF and image posts from Telegram and extract their text with Docling + RapidOCR. The text is saved in `raw_posts.ocr_text` and used in the digest when a post has no caption. Prints one line per post (first line of OCR text, or an error line), then `ocr done: processed X, failed Y`.
+- `digest` — build the digest from every unsent post in the DB and print it. No time window, no item limit, no send, no state change.
+- `send` — build the digest from unsent posts in the window (up to `max_items`), send it to `digest.target_chat` with `sendMessage`, and save the digest and sent items. A second run sends nothing new.
+- `run` — poll and send on a schedule. Not built yet.
+
+Each command writes short log lines to stderr and to `data/signalfeed.log`. The file shows the command start, each poll, each OCR step, each send, and errors.
+
+## Digest format
+
+One line per item, four fields:
+
+```text
+1. Q4 results beat estimates | Profit up 12 percent | [PDF] report.pdf | Source: https://t.me/channel_name/123
+```
+
+- Title: first line of the caption (or OCR text when the caption is empty). For a one-line post, it ends at the first sentence, or at 120 characters with `...`.
+- Description: text after the title, one line, cut at 300 characters with `...`. Left out when empty.
+- Media file name: `[image]` for photos, `[PDF] <name>` for PDFs, `[file] <name>` for other documents. Left out for text posts.
+- Source: the post link. Telegram: `https://t.me/...`. X: `https://x.com/...`.
+
+Each Telegram message is at most 4096 characters. Extra items go to a new message.
+
+## Tests
+
+```bash
+# Fast unit tests (no network, no real OCR models)
+uv run python -m unittest discover -s tests/unit -v
+
+# Integration tests (fake Bot API server and real Docling OCR)
+uv run python -m unittest discover -s tests/integration -v
+
+# All tests
+uv run python -m unittest discover -s tests -v
+```
+
+- `tests/unit` mirrors the source path like: `tests/unit/test_config.py`. Positive cases only.
+- `tests/integration` is grouped by feature: `polling/` (poll twice against a local fake Bot API server), `sending/` (poll then send twice with PDF and image posts), `ocr/` (real Docling OCR on PDF and image files).
+
+Tests must run inside WSL Ubuntu with `uv`. Never use Windows `uv` or Windows Python on this project.
+
+## Security and secrets
+
+- `.env`, `config.toml`, `data/` and `*.db` are in `.gitignore`. Never commit real values.
+- Git hooks in `.githooks/` block commits and pushes that add plain-text tokens, API keys, private keys, secret `KEY=value` lines, `.env`, `config.toml` or decrypted secret files. Files under `tests/` are skipped, so fake tokens in tests do not block a commit. Enable the hooks with `git config core.hooksPath .githooks`. Use `git commit --no-verify` only to skip once after you check.
+- Never send config values, tokens or `.env` content to an LLM. Use only names like `TELEGRAM_BOT_TOKEN`. Ask the user for permission first when a secret is needed. In code, all LLM input must pass through `signalfeed.guardrail.prepare_llm_text()`.
+- SOPS integration for encrypted secrets in the repo is planned in M9 (`docs/TASKS.md`).
+
+
+## Troubleshooting
+
+- **`poll` says fetched 0**: check that the bot is an admin in the channel, post a new message, then poll again. For X, check `[twitter] enabled` and the token.
+- **`error: TELEGRAM_BOT_TOKEN is not set`**: put the token in `.env` in the project root.
+- **`error: digest.target_chat is not set`**: set `target_chat` to `@channel_username` or a numeric id like `-100...`. The bot must be an admin there too.
+- **`ocr done: processed 0`**: those posts already have OCR text. New media posts get processed.
+- **First OCR run is slow**: Docling downloads its models once to the user cache.
+- **Hook blocks a commit**: remove the secret, use `.env` or SOPS, then commit again.

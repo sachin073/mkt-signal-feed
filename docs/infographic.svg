@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="920" viewBox="0 0 1200 920" font-family="Arial, Helvetica, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L9,3 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="920" fill="#f8fafc"/>
+
+  <text x="40" y="50" font-size="30" font-weight="bold" fill="#0f172a">mkt-signal-feed — Working Features</text>
+  <text x="40" y="78" font-size="16" fill="#475569">Status on 19 Dec 2026. Green = working. Amber = code done, real test pending.</text>
+
+  <!-- Inputs -->
+  <rect x="40" y="110" width="250" height="96" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <text x="58" y="140" font-size="17" font-weight="bold" fill="#14532d">Telegram channel</text>
+  <text x="58" y="163" font-size="13" fill="#166534">Bot API (bot is admin)</text>
+  <text x="58" y="184" font-size="12" fill="#166534">Real poll works · 4 posts stored</text>
+
+  <rect x="40" y="226" width="250" height="96" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+  <text x="58" y="256" font-size="17" font-weight="bold" fill="#78350f">X (Twitter) users</text>
+  <text x="58" y="279" font-size="13" fill="#92400e">Official API v2 · handles in config</text>
+  <text x="58" y="300" font-size="12" fill="#92400e">Code done · needs paid bearer token</text>
+
+  <!-- Poll -->
+  <line x1="290" y1="158" x2="340" y2="188" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="290" y1="274" x2="340" y2="244" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="350" y="160" width="155" height="112" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <text x="368" y="190" font-size="18" font-weight="bold" fill="#14532d">poll</text>
+  <text x="368" y="214" font-size="13" fill="#166534">fetch new posts</text>
+  <text x="368" y="234" font-size="13" fill="#166534">one line per source</text>
+  <text x="368" y="254" font-size="12" fill="#166534">uses saved offset</text>
+
+  <!-- SQLite -->
+  <line x1="505" y1="216" x2="555" y2="216" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="565" y="160" width="175" height="112" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <text x="583" y="190" font-size="18" font-weight="bold" fill="#14532d">raw_posts</text>
+  <text x="583" y="214" font-size="13" fill="#166534">SQLite store</text>
+  <text x="583" y="234" font-size="13" fill="#166534">drop duplicates</text>
+  <text x="583" y="254" font-size="12" fill="#166534">text + media + source</text>
+
+  <!-- OCR -->
+  <line x1="740" y1="216" x2="790" y2="216" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="800" y="150" width="350" height="132" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <text x="818" y="180" font-size="18" font-weight="bold" fill="#14532d">ocr — Docling + RapidOCR</text>
+  <text x="818" y="204" font-size="13" fill="#166534">PDF and images · GPU layout, CPU OCR</text>
+  <text x="818" y="224" font-size="13" fill="#166534">saves raw_posts.ocr_text (4000 chars)</text>
+  <text x="818" y="244" font-size="13" fill="#166534">quiet terminal · first line or error per post</text>
+  <text x="818" y="264" font-size="12" fill="#166534">8 real OCR tests pass</text>
+
+  <!-- Arrow down to digest -->
+  <line x1="975" y1="282" x2="975" y2="330" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Digest builder -->
+  <rect x="360" y="340" width="790" height="132" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <text x="378" y="372" font-size="18" font-weight="bold" fill="#14532d">digest — build text from unsent posts</text>
+  <text x="378" y="398" font-size="14" fill="#166534">Each item: title | description | media file name | Source: &lt;url&gt;</text>
+  <text x="378" y="420" font-size="13" fill="#166534">Title and description from caption, else OCR text · cut at 4096 chars per message</text>
+  <text x="378" y="440" font-size="13" fill="#166534">digest command prints every unsent post · send takes time window and max_items</text>
+  <text x="378" y="460" font-size="12" fill="#166534">M2 parse/filter not active yet</text>
+
+  <!-- Outputs -->
+  <line x1="580" y1="472" x2="520" y2="530" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="800" y1="472" x2="860" y2="530" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <rect x="360" y="540" width="320" height="110" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <text x="378" y="570" font-size="17" font-weight="bold" fill="#14532d">digest CLI output</text>
+  <text x="378" y="594" font-size="13" fill="#166534">prints text · no send · no state change</text>
+  <text x="378" y="614" font-size="13" fill="#166534">all unsent posts, newest first</text>
+  <text x="378" y="634" font-size="12" fill="#166534">Verified on real DB (4 items)</text>
+
+  <rect x="720" y="540" width="430" height="110" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+  <text x="738" y="570" font-size="17" font-weight="bold" fill="#78350f">send to Telegram channel</text>
+  <text x="738" y="594" font-size="13" fill="#92400e">saves digests + sent_items · second run sends nothing</text>
+  <text x="738" y="614" font-size="13" fill="#92400e">Code + fake-server e2e test done</text>
+  <text x="738" y="634" font-size="12" fill="#92400e">Real send pending: set target_chat to @username, bot admin</text>
+
+  <!-- Foundations bar -->
+  <rect x="40" y="690" width="1120" height="90" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+  <text x="58" y="718" font-size="17" font-weight="bold" fill="#0c4a6e">Foundations in place</text>
+  <text x="58" y="742" font-size="13" fill="#075985">Layered code (controller / service / source / client / persistence) · small files · logging to stderr + data/signalfeed.log · config.toml + .env</text>
+  <text x="58" y="764" font-size="13" fill="#075985">Secret guardrail before LLM · git pre-commit + pre-push hooks block plain secrets · 18 unit tests + 10 integration tests pass</text>
+
+  <!-- Planned -->
+  <rect x="40" y="800" width="1120" height="90" rx="12" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
+  <text x="58" y="828" font-size="17" font-weight="bold" fill="#334155">Next — planned</text>
+  <text x="58" y="852" font-size="13" fill="#475569">M4 run schedule + retry · M5 vector DB knowledge base + RAG + stock search · M6 LLM digest + stock analysis (local or cloud)</text>
+  <text x="58" y="874" font-size="13" fill="#475569">M7 mobile web app + phone lite LLM · M8 real X test + X media OCR · M9 SOPS encrypted secrets</text>
+</svg>

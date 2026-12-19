@@ -1,0 +1,79 @@
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+from signalfeed.models import RawPost
+from signalfeed.persistence.store import Store
+from signalfeed.services.digest import build_digest
+from signalfeed.services.ocr import run_ocr
+
+
+class FakeClient:
+    def __init__(self) -> None:
+        self.files = {"doc-1": "documents/results.pdf", "pic-1": "photos/chart.jpg"}
+        self.downloaded: list[tuple[str, Path]] = []
+
+    def get_file(self, file_id: str) -> str:
+        return self.files[file_id]
+
+    def download_file(self, file_path: str, dest: Path) -> Path:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"%PDF-fake")
+        self.downloaded.append((file_path, dest))
+        return dest
+
+
+def make_media_post(
+    message_id: int, *, media_kind: str, file_id: str, file_name: str = ""
+) -> RawPost:
+    return RawPost(
+        channel="@alpha_stocks",
+        message_id=message_id,
+        posted_at=datetime(2026, 12, 19, 8, 0, tzinfo=timezone.utc),
+        text="",
+        media_kind=media_kind,
+        file_id=file_id,
+        file_name=file_name,
+    )
+
+
+class OcrTest(unittest.TestCase):
+    def test_ocr_extracts_pdf_and_image_text_and_digest_uses_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with Store(Path(tmp) / "test.db") as store:
+                store.save_raw_posts(
+                    [
+                        make_media_post(
+                            1,
+                            media_kind="document",
+                            file_id="doc-1",
+                            file_name="results.pdf",
+                        ),
+                        make_media_post(2, media_kind="photo", file_id="pic-1"),
+                    ]
+                )
+                client = FakeClient()
+                with mock.patch(
+                    "signalfeed.services.ocr.extract_text",
+                    return_value="RELIANCE Q4 profit up 12 percent",
+                ):
+                    result = run_ocr(store, client, Path(tmp) / "media")
+                self.assertEqual(result.processed, 2)
+                self.assertEqual(result.failed, 0)
+                self.assertEqual(store.posts_missing_ocr(), [])
+                posts = store.list_raw_posts()
+                self.assertEqual(
+                    posts[0].ocr_text, "RELIANCE Q4 profit up 12 percent"
+                )
+                self.assertEqual(
+                    client.downloaded[0][0], "documents/results.pdf"
+                )
+                digest_text = build_digest(posts)[0].text
+                self.assertIn("[PDF] results.pdf", digest_text)
+                self.assertIn("RELIANCE Q4 profit up 12 percent", digest_text)
+
+
+if __name__ == "__main__":
+    unittest.main()

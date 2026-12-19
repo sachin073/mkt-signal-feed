@@ -1,0 +1,4 @@
+#!/bin/sh
+# Block pushes that contain plain-text secrets in tracked files.
+cd "$(git rev-parse --show-toplevel)" || exit 1
+exec python3 .githooks/check_secrets.py --tracked

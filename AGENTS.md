@@ -1,0 +1,18 @@
+# Coding rules for this project
+
+These rules apply to every change in `mkt-signal-feed`.
+
+1. **Keep files small.** Put one clear job in each file. If a file grows too long or mixes jobs, split it by layer or feature.
+2. **Group files by package and folder.** Follow the layers in `src/signalfeed/`: `controllers/`, `services/`, `sources/`, `clients/`, `persistence/`. A controller calls a service. A source uses a client and the store. Only `persistence/store.py` touches SQLite. Do not add new flat files at the package root unless they are shared basics (`config.py`, `models.py`, `logs.py`).
+3. **Use sensible names.** Names must say what the thing is or does. Use `twitter`, not `x`. Use `get_user_tweets`, not `fetch2`. Avoid short names like `d`, `tmp`, `x` for real values.
+4. **Test the critical path, not every method.** Write one good test for the operation that must not break (for example `poll` saves posts once, `send` sends once, OCR extracts text, guardrail blocks a token). Do not write a test for every small helper.
+5. **No negative tests.** Test the good path only. Do not add tests that check failures, errors, bad input or edge cases.
+
+Also follow `WORKING-RULES.md` (simple English, secrets guardrail, no plain secrets in git).
+
+## Test layout
+
+- Unit tests mirror the source path. For `src/signalfeed/services/digest.py`, the test is `tests/unit/services/test_digest.py`. For `src/signalfeed/persistence/store.py`, the test is `tests/unit/persistence/test_store.py`.
+- Integration tests are grouped by feature, not by source path. Example: `tests/integration/polling/`, `tests/integration/sending/`, `tests/integration/ocr/`.
+- Do not put every test file in one flat folder.
+- Every test folder needs an `__init__.py` so `unittest discover` finds it.

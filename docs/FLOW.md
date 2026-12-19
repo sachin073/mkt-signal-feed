@@ -1,0 +1,94 @@
+# OCR and digest flow
+
+This file explains how `ocr`, `digest` and `send` work today. M2 (parse and filter) is not active yet, so the digest reads `raw_posts` directly.
+
+## 1. Short picture
+
+```
+poll  -> raw_posts (text, media_kind, file_name, file_id)
+ocr   -> raw_posts.ocr_text
+digest -> prints the digest text (no send)
+send  -> sends the digest to digest.target_chat, saves digests + sent_items
+```
+
+Run the steps in this order: `poll`, then `ocr`, then `send`. `digest` is for looking at the output before you send.
+
+## 2. OCR flow (`uv run python -m signalfeed ocr`)
+
+1. The command loads `config.toml`. If `[ocr] enabled = false`, it prints `ocr done: disabled in config` and stops.
+2. It asks the store for `posts_missing_ocr()`: posts where:
+   - `media_kind` is `photo` or `document`,
+   - `file_id` is not empty,
+   - `ocr_text` is empty.
+   Posts already processed are skipped, so you can run `ocr` again safely.
+3. For each post, it calls the official Bot API:
+   - `getFile` with the post `file_id` → gets `file_path`.
+   - Downloads the file from `https://api.telegram.org/file/bot<token>/<file_path>` to `[ocr] media_dir` (default `data/media`).
+   - The file name is `<channel>_<message_id><ext>`. The extension comes from `file_name` or `file_path`; photos default to `.jpg`.
+4. Docling extracts the text from the file (`extract_text`):
+   - `DocumentConverter` with a PDF pipeline. Layout and table models use the GPU when PyTorch sees one (`AcceleratorDevice.AUTO`), and fall back to CPU when not.
+   - RapidOCR on onnxruntime reads text from images and scanned PDF pages.
+   - The converter is built once per process. Models load on the first use. The first run downloads the models (about 0.5 GB or more) to the user cache. Later runs use the cache.
+5. The text goes through `" ".join(text.split())` (all whitespace becomes single spaces), is cut to 4000 characters, and is saved to `raw_posts.ocr_text`.
+6. A failed file does not stop the run. It logs a warning, counts as `failed`, and the loop continues.
+7. For each post, it prints one line: `<channel> <message_id>: <first line of OCR text>` when it works, or `<channel> <message_id>: OCR failed: <error>` when it fails. A file with no text counts as failed.
+8. Last line: `ocr done: processed X, failed Y`. The exit code is 1 when `failed > 0`, else 0.
+9. Docling, RapidOCR and Transformers log lines, warnings and progress bars are hidden, so the terminal shows only the result lines.
+
+Limits to know:
+
+- The Bot API download limit for bots is 20 MB per file. Larger files fail.
+- Only PDFs and images with `media_kind` `photo` or `document` are processed.
+- OCR text is text only. Tables and layout are flattened to plain text.
+
+## 3. Digest flow
+
+### 3.1 Pick posts (`select_unsent_posts`)
+
+Used by both `digest` and `send`:
+
+1. `cutoff = now (UTC) - [digest] window_hours` (default 24).
+2. Read every post from `raw_posts` in the time window.
+3. Drop posts whose key `channel:message_id` is already in `sent_items`.
+4. Sort newest first by `posted_at`, then `message_id`.
+5. Keep the first `[digest] max_items` posts (default 10).
+
+M2 filter (watchlist, keywords, score) is not applied yet.
+
+### 3.2 Build the text (`build_digest`)
+
+Header: `mkt-signal-feed — DD Mon, HH:MM` (UTC time).
+
+Each item is one line with four fields: title | description | media file name | source.
+
+```
+1. Q4 results beat estimates | Profit up 12 percent | [PDF] report.pdf | Source: https://t.me/channel_name/123
+```
+
+- Title: the first non-empty line of the post text (caption first, else OCR text). If the post is one long line, the title ends at the first sentence, or at 120 characters with `...`. When there is no text, the media label is used, then the channel name.
+- Description: the text after the title. All whitespace is collapsed, and the text is cut to 300 characters with `...`. It is left out when empty.
+- Media label: `[image]` for photos, `[PDF] <file name>` for PDF files, `[file] <file name>` for other documents. Left out for text posts.
+- Source link: `https://t.me/<username>/<message_id>` for `@username` channels, or `https://t.me/c/<id>/<message_id>` for numeric channel ids. Shown as `Source: <url>`.
+
+Footer: `N items from M channels` (M = count of different channels in that message).
+
+Size limit: each Telegram message is at most 4096 characters. When a message is full, the builder starts a new message with the same header and continues the numbering. The footer reserve is 48 characters. A single item longer than the limit is cut with `...`.
+
+### 3.3 Print or send
+
+- `digest` takes every unsent post in the DB (no time window, no `max_items` limit), runs step 3.2, joins the messages with blank lines, and prints them. It does not send and does not save anything. If there are no unsent posts, it prints `digest: no new posts`. The `--dry-run` flag is accepted but does not change the output yet.
+- `send` runs steps 3.1 and 3.2, then:
+  1. Checks `[digest] target_chat` is set. If not, it stops with a config error. Use `@channel_username` or a numeric chat id like `-100...`.
+  2. Sends each message with the official `sendMessage` call (link preview off).
+  3. Saves one row in `digests` (time, full body, item count) and one row per item in `sent_items` (`channel:message_id`, digest id, time).
+  4. Prints `send done: sent N items in M message(s)`, or `send done: nothing new` when there are no new posts.
+
+Because `sent_items` is saved, a second `send` with no new posts sends nothing.
+
+## 4. Things to remember
+
+- The bot must be an admin in the source channel (to get posts) and in the target channel (to send the digest).
+- `target_chat` must be `@username` or a numeric id. A channel title does not work.
+- If a post has a caption, OCR text is saved but not shown in the digest.
+- Edited or deleted posts are not handled yet.
+- `run` (poll and send on a schedule) is not built yet. Run `poll`, `ocr`, `send` by hand for now.
