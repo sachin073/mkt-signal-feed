@@ -2,7 +2,7 @@
 
 Reads posts from Telegram channels and X (Twitter) users, extracts text from PDF files and images with OCR, builds a short digest, and sends it to a target Telegram channel.
 
-- [Working features infographic](docs/WORKING-FEATURES.md)
+- [Working features infographic](docs/infographic.svg)
 - [Design](docs/DESIGN.md)
 - [OCR and digest flow](docs/FLOW.md)
 - [Task plan](docs/TASKS.md)
