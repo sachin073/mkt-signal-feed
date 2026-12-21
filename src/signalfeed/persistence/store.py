@@ -4,6 +4,7 @@ Layout inside the data directory:
 - raw_posts.jsonl: one post per line, without OCR text.
 - ocr/<channel>_<message_id>.md: the OCR text of one post (Markdown, else .txt).
 - reports/<channel>_<message_id>.md: one per-page status report per post.
+- review_queue.jsonl: unresolved pages that need manual review.
 - meta.json: key/value settings (for example the Telegram update offset).
 - digests.jsonl: one sent digest per line.
 - sent_items.jsonl: one sent item key per line.
@@ -136,6 +137,7 @@ class Store:
         self._reports_dir = self.data_dir / "reports"
         self._reports_dir.mkdir(parents=True, exist_ok=True)
         self._posts_path = self.data_dir / "raw_posts.jsonl"
+        self._review_path = self.data_dir / "review_queue.jsonl"
         self._meta_path = self.data_dir / "meta.json"
         self._digests_path = self.data_dir / "digests.jsonl"
         self._sent_path = self.data_dir / "sent_items.jsonl"
@@ -303,6 +305,37 @@ class Store:
             channel, message_id, {"ocr_report": relative}
         )
         return relative
+
+    def save_review_items(
+        self,
+        channel: str,
+        message_id: int,
+        items: list[dict[str, object]],
+    ) -> int:
+        """Save unresolved pages for manual review. Empty list clears the post."""
+        records = [
+            record
+            for record in self._read_jsonl(self._review_path)
+            if not (
+                str(record.get("channel", "")) == channel
+                and int(str(record.get("message_id", 0))) == message_id
+            )
+        ]
+        stamp = _to_utc_iso(datetime.now(timezone.utc))
+        for item in items:
+            record: dict[str, object] = {
+                "channel": channel,
+                "message_id": message_id,
+                "added_at": stamp,
+            }
+            record.update(item)
+            records.append(record)
+        body = "".join(
+            json.dumps(record, ensure_ascii=False) + "\n"
+            for record in records
+        )
+        _write_atomic(self._review_path, body)
+        return len(items)
 
     def save_ocr_text(
         self,

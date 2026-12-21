@@ -76,9 +76,11 @@ class AuPptMarkdownOcrTest(unittest.TestCase):
                 ]
                 self.assertEqual(len(page_lines), expected_pages)
                 self.assertIn(f"pages: {expected_pages} |", report_lines[1])
+                for page_line in page_lines:
+                    self.assertIn("docling_standard", page_line)
+                    self.assertIn("gate:", page_line)
                 self.assertIn(
-                    "page 001: PENDING -> PARSED (docling_standard,",
-                    page_lines[0],
+                    "page 001: PENDING -> ", page_lines[0]
                 )
 
                 post = store.list_raw_posts()[0]

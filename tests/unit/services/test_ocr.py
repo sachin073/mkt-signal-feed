@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+from signalfeed.config import QualityGateConfig
 from signalfeed.models import RawPost
 from signalfeed.persistence.store import Store
 from signalfeed.services.digest import build_digest
@@ -65,7 +66,12 @@ class OcrTest(unittest.TestCase):
                     "signalfeed.services.ocr.split_pdf_to_pages",
                     side_effect=lambda pdf, pages_dir: [pdf],
                 ):
-                    result = run_ocr(store, client, Path(tmp) / "media")
+                    result = run_ocr(
+                        store,
+                        client,
+                        Path(tmp) / "media",
+                        quality=QualityGateConfig(enabled=False),
+                    )
                 self.assertEqual(result.processed, 2)
                 self.assertEqual(result.failed, 0)
                 self.assertEqual(store.posts_missing_ocr(), [])
@@ -125,10 +131,19 @@ class OcrTest(unittest.TestCase):
                     "signalfeed.services.ocr.split_pdf_to_pages",
                     side_effect=lambda pdf, pages_dir: [pdf],
                 ):
-                    first = run_ocr(store, client, Path(tmp) / "media")
-                    skipped = run_ocr(store, client, Path(tmp) / "media")
+                    quality = QualityGateConfig(enabled=False)
+                    first = run_ocr(
+                        store, client, Path(tmp) / "media", quality=quality
+                    )
+                    skipped = run_ocr(
+                        store, client, Path(tmp) / "media", quality=quality
+                    )
                     forced = run_ocr(
-                        store, client, Path(tmp) / "media", force=True
+                        store,
+                        client,
+                        Path(tmp) / "media",
+                        force=True,
+                        quality=quality,
                     )
                 self.assertEqual(first.processed, 1)
                 self.assertEqual(skipped.processed, 0)

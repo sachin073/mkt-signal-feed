@@ -137,10 +137,16 @@ def _cmd_ocr(config_path: str, force: bool = False) -> int:
             config.ocr.media_dir,
             force=force,
             page_workers=config.ocr.page_workers,
+            quality=config.ocr.quality,
+            fallback_local=config.ocr.fallback_local,
+            fallback_cloud=config.ocr.fallback_cloud,
         )
     for line in result.lines:
         print(line)
-    print(f"ocr done: processed {result.processed}, failed {result.failed}")
+    print(
+        f"ocr done: processed {result.processed}, failed {result.failed}, "
+        f"manual review pages {result.review}"
+    )
     return 1 if result.failed else 0
 
 

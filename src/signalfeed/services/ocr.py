@@ -1,4 +1,9 @@
-"""Download PDF and image posts and extract their text with Docling + RapidOCR."""
+"""Download PDF and image posts and extract their text with Docling + RapidOCR.
+
+Each page goes through a quality gate (OpenCV + rules, no LLM). Pages that
+fail the gate go to level 1 (local VLM) and then level 2 (cloud VLM) when
+configured. Unresolved pages go to the manual review queue.
+"""
 
 from __future__ import annotations
 
@@ -10,15 +15,35 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
+from signalfeed.config import FallbackConfig, QualityGateConfig
 from signalfeed.models import RawPost
 from signalfeed.persistence.store import Store
+from signalfeed.services.fallback import (
+    CLOUD_METHOD,
+    LOCAL_METHOD,
+    VisionFallback,
+)
 from signalfeed.services.pdf_pages import (
     PAGE_EMPTY,
     PAGE_FAILED,
+    PAGE_MANUAL_REVIEW,
     PAGE_PARSED,
     PageResult,
+    PageStep,
     build_report,
     split_pdf_to_pages,
+)
+from signalfeed.services.quality_gate import (
+    GATE_BLANK,
+    GATE_OFF,
+    GATE_PASS,
+    GATE_RETRY,
+    GATE_UNAVAILABLE,
+    GateResult,
+    ImageMetrics,
+    evaluate_gate,
+    load_page_image,
+    measure_image,
 )
 
 MAX_SAVED_OCR_CHARS = 4_000_000
@@ -68,6 +93,14 @@ class OcrResult:
     processed: int
     failed: int
     lines: tuple[str, ...] = ()
+    review: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class _PageContext:
+    quality: QualityGateConfig
+    local: VisionFallback | None
+    cloud: VisionFallback | None
 
 
 def _first_line(text: str) -> str:
@@ -193,49 +226,166 @@ def _page_paths(dest: Path, media_dir: Path, post: RawPost) -> list[Path]:
     return split_pdf_to_pages(dest, pages_dir)
 
 
-def _extract_page(page_number: int, page_path: Path) -> PageResult:
+def _process_page(
+    page_number: int, page_path: Path, context: _PageContext
+) -> PageResult:
+    quality = context.quality
+    steps: list[PageStep] = []
+    image = None
+    image_metrics: ImageMetrics | None = None
+    image_loaded = False
+    image_error = ""
+
+    def gate_for(text: str) -> GateResult:
+        nonlocal image, image_metrics, image_loaded, image_error
+        if not quality.enabled:
+            return GateResult(GATE_OFF)
+        if not image_loaded:
+            image_loaded = True
+            try:
+                image = load_page_image(page_path)
+                image_metrics = measure_image(image)
+            except Exception as exc:
+                image_error = str(exc) or type(exc).__name__
+        if image_metrics is None:
+            return GateResult(GATE_UNAVAILABLE)
+        return evaluate_gate(text, image_metrics, quality)
+
+    # Step 1: Docling standard extraction.
+    docling_text = ""
+    docling_suffix = ""
+    docling_state = PAGE_PARSED
+    docling_reason = ""
     try:
-        raw_text, suffix = extract_document_text(page_path)
+        raw_text, docling_suffix = extract_document_text(page_path)
+        docling_text = _clean_text(raw_text)
+        if not _first_line(docling_text):
+            docling_state = PAGE_EMPTY
+            docling_reason = "no text found"
+            docling_text = ""
     except Exception as exc:
-        return PageResult(
-            page_number,
-            page_path,
-            PAGE_FAILED,
+        docling_state = PAGE_FAILED
+        docling_reason = str(exc) or type(exc).__name__
+    docling_gate = gate_for(docling_text)
+    steps.append(
+        PageStep(
+            docling_state,
             DOCLING_METHOD,
-            reason=str(exc) or type(exc).__name__,
+            len(docling_text),
+            docling_reason,
+            docling_gate.status,
+            docling_gate.triggered_rules,
         )
-    text = _clean_text(raw_text)
-    if not _first_line(text):
-        return PageResult(
-            page_number,
-            page_path,
-            PAGE_EMPTY,
-            DOCLING_METHOD,
-            reason="no text found",
-        )
+    )
+
+    chosen_text = docling_text
+    chosen_suffix = docling_suffix
+    chosen_method = DOCLING_METHOD
+    review_reasons: list[str] = []
+    final_state = docling_state
+
+    gate_blocks = docling_gate.status in (GATE_RETRY, GATE_BLANK)
+    if not quality.enabled or docling_gate.status in (
+        GATE_PASS,
+        GATE_UNAVAILABLE,
+    ):
+        final_state = docling_state
+    elif docling_gate.status == GATE_BLANK:
+        final_state = PAGE_EMPTY
+    elif gate_blocks:
+        review_reasons.extend(docling_gate.triggered_rules)
+        resolved = False
+        for fallback in (context.local, context.cloud):
+            if fallback is None:
+                continue
+            if image is None:
+                review_reasons.append(
+                    f"page image unreadable: {image_error or 'unknown error'}"
+                )
+                break
+            result = fallback.extract(image, docling_text)
+            if result.error:
+                steps.append(
+                    PageStep(PAGE_FAILED, fallback.method, 0, result.error)
+                )
+                review_reasons.append(f"{fallback.method}: {result.error}")
+                continue
+            fallback_text = _clean_text(result.text)
+            fallback_gate = gate_for(fallback_text)
+            if not _first_line(fallback_text):
+                steps.append(
+                    PageStep(
+                        PAGE_EMPTY,
+                        fallback.method,
+                        0,
+                        "no text found",
+                        fallback_gate.status,
+                        fallback_gate.triggered_rules,
+                    )
+                )
+                review_reasons.append(f"{fallback.method}: no text found")
+                continue
+            steps.append(
+                PageStep(
+                    PAGE_PARSED,
+                    fallback.method,
+                    len(fallback_text),
+                    "",
+                    fallback_gate.status,
+                    fallback_gate.triggered_rules,
+                )
+            )
+            if fallback_gate.status == GATE_PASS:
+                chosen_text = fallback_text
+                chosen_suffix = ".md"
+                chosen_method = fallback.method
+                final_state = PAGE_PARSED
+                review_reasons.clear()
+                resolved = True
+                break
+            if not chosen_text:
+                chosen_text = fallback_text
+                chosen_suffix = ".md"
+                chosen_method = fallback.method
+            review_reasons.extend(
+                f"{fallback.method}: {rule}"
+                for rule in fallback_gate.triggered_rules
+            )
+        if not resolved:
+            final_state = PAGE_MANUAL_REVIEW
+    review_reason = ""
+    if final_state == PAGE_MANUAL_REVIEW:
+        review_reason = "; ".join(review_reasons) or "quality gate retry"
     return PageResult(
         page_number,
         page_path,
-        PAGE_PARSED,
-        DOCLING_METHOD,
-        chars=len(text),
-        text=text,
-        suffix=suffix,
+        final_state,
+        chosen_method if chosen_text else DOCLING_METHOD,
+        chars=len(chosen_text),
+        reason=docling_reason if final_state == PAGE_EMPTY else "",
+        text=chosen_text,
+        suffix=chosen_suffix,
+        steps=tuple(steps),
+        review_reason=review_reason,
     )
 
 
 def _process_pages(
-    page_paths: list[Path], page_workers: int
+    page_paths: list[Path], page_workers: int, context: _PageContext
 ) -> list[PageResult]:
     tasks = list(enumerate(page_paths, start=1))
     if not tasks:
         return []
     workers = max(1, min(page_workers, len(tasks)))
     if workers == 1:
-        return [_extract_page(number, path) for number, path in tasks]
+        return [
+            _process_page(number, path, context) for number, path in tasks
+        ]
     with ThreadPoolExecutor(max_workers=workers) as pool:
         return list(
-            pool.map(lambda item: _extract_page(item[0], item[1]), tasks)
+            pool.map(
+                lambda item: _process_page(item[0], item[1], context), tasks
+            )
         )
 
 
@@ -247,14 +397,30 @@ def run_ocr(
     limit: int | None = None,
     force: bool = False,
     page_workers: int = 2,
+    quality: QualityGateConfig | None = None,
+    fallback_local: FallbackConfig | None = None,
+    fallback_cloud: FallbackConfig | None = None,
 ) -> OcrResult:
     """Download media posts and extract their text.
 
-    PDFs are split into page PDFs. Pages run in parallel, and each post gets a
-    report with the final state and reason for every page. By default, only
-    posts with no OCR text are processed. With force=True, every media post is
-    processed again.
+    PDFs are split into page PDFs. Pages run in parallel. Every page goes
+    through the quality gate. Pages flagged by the gate try the local VLM
+    (level 1), then the cloud VLM (level 2), when enabled. Pages that stay
+    unresolved go to the manual review queue. By default, only posts with no
+    OCR text are processed. With force=True, every media post is processed.
     """
+    quality = quality or QualityGateConfig()
+    local = (
+        VisionFallback(LOCAL_METHOD, fallback_local)
+        if fallback_local and fallback_local.enabled
+        else None
+    )
+    cloud = (
+        VisionFallback(CLOUD_METHOD, fallback_cloud)
+        if fallback_cloud and fallback_cloud.enabled
+        else None
+    )
+    context = _PageContext(quality=quality, local=local, cloud=cloud)
     media_dir.mkdir(parents=True, exist_ok=True)
     posts = store.posts_with_media() if force else store.posts_missing_ocr()
     if limit is not None:
@@ -262,6 +428,7 @@ def run_ocr(
     logger.info("ocr: %d media post(s) to process", len(posts))
     processed = 0
     failed = 0
+    review_total = 0
     lines: list[str] = []
     for post in posts:
         label = f"{post.channel} {post.message_id}"
@@ -275,23 +442,38 @@ def run_ocr(
             client.download_file(file_path, dest)  # type: ignore[attr-defined]
             logger.info("ocr: (%s) extracting text", label)
             page_paths = _page_paths(dest, media_dir, post)
-            results = _process_pages(page_paths, page_workers)
+            results = _process_pages(page_paths, page_workers, context)
             report = build_report(
                 label, post.file_name or dest.name, results
             )
             report_path = store.save_ocr_report(
                 post.channel, post.message_id, report
             )
+            review_items = [
+                {
+                    "page": page.page_number,
+                    "file": page.path.name,
+                    "method": page.method,
+                    "reasons": page.review_reason,
+                }
+                for page in results
+                if page.state == PAGE_MANUAL_REVIEW
+            ]
+            store.save_review_items(
+                post.channel, post.message_id, review_items
+            )
+            review_total += len(review_items)
             parsed_pages = [
                 page for page in results if page.state == PAGE_PARSED
             ]
-            raw_text = "\n\n".join(page.text for page in parsed_pages)
+            text_pages = [page for page in results if page.text]
+            raw_text = "\n\n".join(page.text for page in text_pages)
             first = _first_line(raw_text)
             if not first:
                 raise ValueError("no text found in file")
             suffix = (
                 ".md"
-                if any(page.suffix == ".md" for page in parsed_pages)
+                if any(page.suffix == ".md" for page in text_pages)
                 else ".txt"
             )
             text = _clean_text(raw_text)
@@ -307,11 +489,13 @@ def run_ocr(
             )
             processed += 1
             logger.info(
-                "ocr: (%s) done, %d chars, %d/%d page(s) parsed, report: %s",
+                "ocr: (%s) done, %d chars, %d/%d page(s) parsed, "
+                "%d in manual review, report: %s",
                 label,
                 len(text),
                 len(parsed_pages),
                 len(results),
+                len(review_items),
                 report_path,
             )
             lines.append(f"{label}: {first}")
@@ -319,5 +503,15 @@ def run_ocr(
             failed += 1
             logger.error("ocr: (%s) failed: %s", label, exc)
             lines.append(f"{label}: OCR failed: {exc}")
-    logger.info("ocr: processed %d, failed %d", processed, failed)
-    return OcrResult(processed=processed, failed=failed, lines=tuple(lines))
+    logger.info(
+        "ocr: processed %d, failed %d, manual review pages %d",
+        processed,
+        failed,
+        review_total,
+    )
+    return OcrResult(
+        processed=processed,
+        failed=failed,
+        lines=tuple(lines),
+        review=review_total,
+    )

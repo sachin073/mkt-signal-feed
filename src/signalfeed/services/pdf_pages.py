@@ -6,9 +6,50 @@ from dataclasses import dataclass
 from pathlib import Path
 
 PAGE_PENDING = "PENDING"
+PAGE_RETRY = "RETRY"
 PAGE_PARSED = "PARSED"
 PAGE_EMPTY = "EMPTY"
 PAGE_FAILED = "FAILED"
+PAGE_MANUAL_REVIEW = "MANUAL_REVIEW"
+
+
+@dataclass(frozen=True, slots=True)
+class PageStep:
+    """One extraction attempt and its quality gate reply."""
+
+    state: str
+    method: str = ""
+    chars: int = 0
+    reason: str = ""
+    gate_status: str = ""
+    gate_rules: tuple[str, ...] = ()
+
+    def gate_reply(self) -> str:
+        if not self.gate_status:
+            return "gate: -"
+        if self.gate_status == "RETRY" and self.gate_rules:
+            return f"gate: RETRY [{', '.join(self.gate_rules)}]"
+        if self.gate_status == "OFF":
+            return "gate: off"
+        if self.gate_status == "UNAVAILABLE":
+            return "gate: unavailable"
+        return f"gate: {self.gate_status}"
+
+    def detail(self) -> str:
+        if self.state == PAGE_PARSED:
+            return f"{self.chars} chars"
+        if self.reason:
+            return f"reason: {self.reason}"
+        return self.state.lower()
+
+    def label(self) -> str:
+        state = self.state
+        if state == PAGE_PARSED and self.gate_status == "RETRY":
+            state = PAGE_RETRY
+        return (
+            f"{state} ({self.method or 'none'}, {self.detail()}; "
+            f"{self.gate_reply()})"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,8 +62,16 @@ class PageResult:
     reason: str = ""
     text: str = ""
     suffix: str = ""
+    steps: tuple[PageStep, ...] = ()
+    review_reason: str = ""
 
     def report_line(self) -> str:
+        if self.steps:
+            chain = " -> ".join(step.label() for step in self.steps)
+            line = f"page {self.page_number:03d}: {PAGE_PENDING} -> {chain}"
+            if self.state == PAGE_MANUAL_REVIEW:
+                line += f" -> {PAGE_MANUAL_REVIEW}"
+            return line
         method = self.method or "none"
         if self.state == PAGE_PARSED:
             detail = f"{self.chars} chars"
@@ -61,9 +110,13 @@ def build_report(label: str, file_name: str, pages: list[PageResult]) -> str:
     parsed = sum(1 for page in pages if page.state == PAGE_PARSED)
     empty = sum(1 for page in pages if page.state == PAGE_EMPTY)
     failed = sum(1 for page in pages if page.state == PAGE_FAILED)
+    review = sum(1 for page in pages if page.state == PAGE_MANUAL_REVIEW)
     lines = [
         f"# OCR report: {label} ({file_name})",
-        f"pages: {len(pages)} | parsed: {parsed} | empty: {empty} | failed: {failed}",
+        (
+            f"pages: {len(pages)} | parsed: {parsed} | empty: {empty} | "
+            f"failed: {failed} | manual_review: {review}"
+        ),
         "",
     ]
     lines.extend(page.report_line() for page in pages)
