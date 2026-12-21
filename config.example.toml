@@ -14,8 +14,8 @@ digest_interval_minutes = 1440
 poll_interval_seconds = 60
 
 [storage]
-# SQLite database file, relative to the project root.
-db_path = "data/signalfeed.db"
+# Folder for the data files, relative to the project root.
+data_dir = "data/store"
 
 [digest]
 # Target Telegram channel for the digest. Use @username or a numeric chat id.

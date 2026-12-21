@@ -127,12 +127,12 @@ class PollEndToEndTest(unittest.TestCase):
         ) as server:
             tmp_path = Path(tmp)
             config_path = tmp_path / "config.toml"
-            db_path = tmp_path / "signalfeed.db"
+            data_dir = tmp_path / "store"
             config_path.write_text(
                 "[telegram]\n"
                 f'api_base = "{server.api_base}"\n\n'
                 "[storage]\n"
-                f'db_path = "{db_path.as_posix()}"\n',
+                f'data_dir = "{data_dir.as_posix()}"\n',
                 encoding="utf-8",
             )
             env = os.environ.copy()
@@ -172,7 +172,7 @@ class PollEndToEndTest(unittest.TestCase):
             self.assertEqual(second.returncode, 0, second.stderr)
             self.assertIn("fetched 0, saved 0 new", second.stdout)
 
-            with Store(db_path) as store:
+            with Store(data_dir) as store:
                 self.assertEqual(store.count_raw_posts(), 3)
                 posts = store.list_raw_posts()
                 self.assertEqual(

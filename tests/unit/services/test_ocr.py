@@ -42,7 +42,7 @@ def make_media_post(
 class OcrTest(unittest.TestCase):
     def test_ocr_extracts_pdf_and_image_text_and_digest_uses_it(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with Store(Path(tmp) / "test.db") as store:
+            with Store(Path(tmp) / "store") as store:
                 store.save_raw_posts(
                     [
                         make_media_post(
@@ -56,8 +56,11 @@ class OcrTest(unittest.TestCase):
                 )
                 client = FakeClient()
                 with mock.patch(
-                    "signalfeed.services.ocr.extract_text",
-                    return_value="RELIANCE Q4 profit up 12 percent",
+                    "signalfeed.services.ocr.extract_document_text",
+                    side_effect=[
+                        ("# RELIANCE\n\nQ4 profit up 12 percent", ".md"),
+                        ("# TCS\n\nBuyback approved", ".md"),
+                    ],
                 ):
                     result = run_ocr(store, client, Path(tmp) / "media")
                 self.assertEqual(result.processed, 2)
@@ -65,14 +68,28 @@ class OcrTest(unittest.TestCase):
                 self.assertEqual(store.posts_missing_ocr(), [])
                 posts = store.list_raw_posts()
                 self.assertEqual(
-                    posts[0].ocr_text, "RELIANCE Q4 profit up 12 percent"
+                    posts[0].ocr_text,
+                    "# RELIANCE\n\nQ4 profit up 12 percent",
                 )
+                ocr_files = sorted(
+                    p.name for p in (Path(tmp) / "store" / "ocr").iterdir()
+                )
+                self.assertIn("RELIANCE.md", ocr_files)
+                markdown = (
+                    Path(tmp) / "store" / "ocr" / "RELIANCE.md"
+                ).read_text(encoding="utf-8")
+                self.assertIn('channel: "@alpha_stocks"', markdown)
+                self.assertIn(
+                    'source_url: "https://t.me/alpha_stocks/1"', markdown
+                )
+                self.assertTrue(markdown.endswith("# RELIANCE\n\nQ4 profit up 12 percent"))
                 self.assertEqual(
                     client.downloaded[0][0], "documents/results.pdf"
                 )
                 digest_text = build_digest(posts)[0].text
                 self.assertIn("[PDF] results.pdf", digest_text)
-                self.assertIn("RELIANCE Q4 profit up 12 percent", digest_text)
+                self.assertIn("RELIANCE", digest_text)
+                self.assertIn("Q4 profit up 12 percent", digest_text)
 
 
 if __name__ == "__main__":

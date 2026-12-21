@@ -75,7 +75,7 @@ class TwitterSourceTest(unittest.TestCase):
     def test_fetches_configured_user_posts_with_source_and_since_id(self) -> None:
         client = FakeTwitterClient()
         with tempfile.TemporaryDirectory() as tmp:
-            with Store(Path(tmp) / "test.db") as store:
+            with Store(Path(tmp) / "store") as store:
                 source = TwitterUserSource(client, store, ["alice", "bob"])
                 posts = source.fetch_new_posts()
                 source.commit()

@@ -42,7 +42,7 @@
   <rect x="800" y="150" width="350" height="132" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
   <text x="818" y="180" font-size="18" font-weight="bold" fill="#14532d">ocr — Docling + RapidOCR</text>
   <text x="818" y="204" font-size="13" fill="#166534">PDF and images · GPU layout, CPU OCR</text>
-  <text x="818" y="224" font-size="13" fill="#166534">saves raw_posts.ocr_text (4000 chars)</text>
+  <text x="818" y="224" font-size="13" fill="#166534">saves raw_posts.ocr_text (4,000,000 chars)</text>
   <text x="818" y="244" font-size="13" fill="#166534">quiet terminal · first line or error per post</text>
   <text x="818" y="264" font-size="12" fill="#166534">8 real OCR tests pass</text>
 

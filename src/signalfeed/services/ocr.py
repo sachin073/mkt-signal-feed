@@ -11,7 +11,7 @@ from pathlib import Path
 from signalfeed.models import RawPost
 from signalfeed.persistence.store import Store
 
-MAX_SAVED_OCR_CHARS = 4000
+MAX_SAVED_OCR_CHARS = 4_000_000
 MAX_PRINTED_CHARS = 160
 _CONVERTER: object | None = None
 logger = logging.getLogger(__name__)
@@ -82,13 +82,18 @@ def _get_converter() -> object:
             AcceleratorOptions,
         )
         from docling.datamodel.base_models import InputFormat
-        from docling.datamodel.pipeline_options import PdfPipelineOptions
+        from docling.datamodel.pipeline_options import (
+            OcrAutoOptions,
+            PdfPipelineOptions,
+        )
         from docling.document_converter import DocumentConverter, PdfFormatOption
 
         pipeline_options = PdfPipelineOptions()
         pipeline_options.accelerator_options = AcceleratorOptions(
             device=AcceleratorDevice.AUTO
         )
+        # Force OCR on every page, including slides that are stored as images.
+        pipeline_options.ocr_options = OcrAutoOptions(force_full_page_ocr=True)
         _CONVERTER = DocumentConverter(
             format_options={
                 InputFormat.PDF: PdfFormatOption(
@@ -99,25 +104,60 @@ def _get_converter() -> object:
     return _CONVERTER
 
 
-def extract_text(path: Path) -> str:
-    """Extract text from a PDF or image file with Docling (OCR when needed).
+def _clean_text(text: str) -> str:
+    """Keep line breaks and paragraphs. Collapse spaces inside each line."""
+    lines: list[str] = []
+    for raw_line in text.splitlines():
+        line = " ".join(raw_line.split())
+        if line:
+            lines.append(line)
+        elif lines and lines[-1] != "":
+            lines.append("")
+    while lines and lines[-1] == "":
+        lines.pop()
+    return "\n".join(lines)
 
-    Collect every text item, including page headers (slide titles), because
-    export_to_text() drops them. Tables are added as markdown text.
+
+def extract_document_text(path: Path) -> tuple[str, str]:
+    """Extract readable text from a PDF or image file with Docling.
+
+    Returns (text, suffix). Docling Markdown is used first and saved as .md.
+    If Markdown is empty or fails, plain text is collected from every text
+    item (page headers included) and saved as .txt.
     """
     converter = _get_converter()
     result = converter.convert(str(path))  # type: ignore[attr-defined]
     document = result.document
+    try:
+        markdown = str(document.export_to_markdown()).strip()
+    except Exception:
+        markdown = ""
+    if markdown:
+        lowered = markdown.lower()
+        missing = [
+            str(item.text).strip()
+            for item in document.texts
+            if getattr(item, "text", "").strip()
+            and str(item.text).strip().lower() not in lowered
+        ]
+        if missing:
+            markdown = markdown + "\n\n" + "\n".join(missing)
+        return markdown, ".md"
     parts = [
         str(item.text).strip()
         for item in document.texts
         if getattr(item, "text", "").strip()
     ]
     for table in getattr(document, "tables", []) or []:
-        markdown = str(table.export_to_markdown(doc=document)).strip()
-        if markdown:
-            parts.append(markdown)
-    return "\n".join(parts)
+        table_text = str(table.export_to_markdown(doc=document)).strip()
+        if table_text:
+            parts.append(table_text)
+    return "\n".join(parts), ".txt"
+
+
+def extract_text(path: Path) -> str:
+    """Return only the extracted text (Markdown when available)."""
+    return extract_document_text(path)[0]
 
 
 def _safe_channel(channel: str) -> str:
@@ -138,10 +178,15 @@ def run_ocr(
     media_dir: Path,
     *,
     limit: int | None = None,
+    force: bool = False,
 ) -> OcrResult:
-    """Download every media post that has no OCR text and extract its text."""
+    """Download media posts and extract their text.
+
+    By default, only posts with no OCR text are processed. With force=True,
+    every media post is processed again, even when OCR text is already saved.
+    """
     media_dir.mkdir(parents=True, exist_ok=True)
-    posts = store.posts_missing_ocr()
+    posts = store.posts_with_media() if force else store.posts_missing_ocr()
     if limit is not None:
         posts = posts[:limit]
     logger.info("ocr: %d media post(s) to process", len(posts))
@@ -159,13 +204,20 @@ def run_ocr(
             logger.info("ocr: (%s) downloading to %s", label, dest.name)
             client.download_file(file_path, dest)  # type: ignore[attr-defined]
             logger.info("ocr: (%s) extracting text", label)
-            raw_text = extract_text(dest)
+            raw_text, suffix = extract_document_text(dest)
             first = _first_line(raw_text)
             if not first:
                 raise ValueError("no text found in file")
-            text = " ".join(raw_text.split())
+            text = _clean_text(raw_text)
+            saved_text = text[:MAX_SAVED_OCR_CHARS]
+            note = ""
+            if len(text) > MAX_SAVED_OCR_CHARS:
+                note = (
+                    f"OCR text cut off: saved {len(saved_text)} of {len(text)} chars"
+                )
+                logger.warning("ocr: (%s) %s", label, note)
             store.save_ocr_text(
-                post.channel, post.message_id, text[:MAX_SAVED_OCR_CHARS]
+                post.channel, post.message_id, saved_text, note, suffix=suffix
             )
             processed += 1
             logger.info("ocr: (%s) done, %d chars, first line: %s", label, len(text), first)

@@ -5,10 +5,10 @@ This file explains how `ocr`, `digest` and `send` work today. M2 (parse and filt
 ## 1. Short picture
 
 ```
-poll  -> raw_posts (text, media_kind, file_name, file_id)
-ocr   -> raw_posts.ocr_text
+poll  -> raw_posts.jsonl (text, media_kind, file_name, file_id)
+ocr   -> ocr/<channel>_<message_id>.md + ocr_file in raw_posts.jsonl
 digest -> prints the digest text (no send)
-send  -> sends the digest to digest.target_chat, saves digests + sent_items
+send  -> sends the digest to digest.target_chat, saves digests.jsonl + sent_items.jsonl
 ```
 
 Run the steps in this order: `poll`, then `ocr`, then `send`. `digest` is for looking at the output before you send.
@@ -20,16 +20,16 @@ Run the steps in this order: `poll`, then `ocr`, then `send`. `digest` is for lo
    - `media_kind` is `photo` or `document`,
    - `file_id` is not empty,
    - `ocr_text` is empty.
-   Posts already processed are skipped, so you can run `ocr` again safely.
+   Posts already processed are skipped, so you can run `ocr` again safely. Use `ocr --force` to process all media posts again, even those that already have OCR text.
 3. For each post, it calls the official Bot API:
    - `getFile` with the post `file_id` → gets `file_path`.
    - Downloads the file from `https://api.telegram.org/file/bot<token>/<file_path>` to `[ocr] media_dir` (default `data/media`).
    - The file name is `<channel>_<message_id><ext>`. The extension comes from `file_name` or `file_path`; photos default to `.jpg`.
-4. Docling extracts the text from the file (`extract_text`):
+4. Docling extracts the text from the file (`extract_document_text`):
    - `DocumentConverter` with a PDF pipeline. Layout and table models use the GPU when PyTorch sees one (`AcceleratorDevice.AUTO`), and fall back to CPU when not.
    - RapidOCR on onnxruntime reads text from images and scanned PDF pages.
    - The converter is built once per process. Models load on the first use. The first run downloads the models (about 0.5 GB or more) to the user cache. Later runs use the cache.
-5. The text goes through `" ".join(text.split())` (all whitespace becomes single spaces), is cut to 4000 characters, and is saved to `raw_posts.ocr_text`.
+5. The text keeps its line breaks and paragraphs (`_clean_text`), is cut to 4,000,000 characters, and is saved to `ocr/<title>.md` using Docling's Markdown export. The file name comes from the title of the OCR text: up to five words from the first non-empty line, joined with `_`. The `.md` file starts with YAML front matter: `channel`, `message_id`, `posted_at`, `source`, `source_url`, `media_kind`, `file_name`, `file_id` and `ocr_note`. The store removes this block when it reads the text for the digest. If Markdown is empty or fails, plain text is saved to `<title>.txt` instead. When the text is cut, a warning is logged and the post gets `ocr_note` in `raw_posts.jsonl`, with a message like `OCR text cut off: saved 4000000 of 5234567 chars`.
 6. A failed file does not stop the run. It logs a warning, counts as `failed`, and the loop continues.
 7. For each post, it prints one line: `<channel> <message_id>: <first line of OCR text>` when it works, or `<channel> <message_id>: OCR failed: <error>` when it fails. A file with no text counts as failed.
 8. Last line: `ocr done: processed X, failed Y`. The exit code is 1 when `failed > 0`, else 0.

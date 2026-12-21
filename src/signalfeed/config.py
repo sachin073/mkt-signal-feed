@@ -34,7 +34,7 @@ class ScheduleConfig:
 
 @dataclass(frozen=True, slots=True)
 class StorageConfig:
-    db_path: Path = Path("data/signalfeed.db")
+    data_dir: Path = Path("data/store")
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,7 +147,7 @@ def load_config(
             ),
         ),
         storage=StorageConfig(
-            db_path=Path(storage_raw.get("db_path", "data/signalfeed.db"))
+            data_dir=Path(storage_raw.get("data_dir", "data/store"))
         ),
         digest=DigestConfig(
             target_chat=str(digest_raw.get("target_chat", "")).strip(),

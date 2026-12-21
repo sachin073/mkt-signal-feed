@@ -13,7 +13,7 @@ poll_interval_seconds = 30
 digest_interval_minutes = 60
 
 [storage]
-db_path = "data/test.db"
+data_dir = "data/test"
 """
 
 
@@ -31,7 +31,7 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.telegram.api_base, "http://127.0.0.1:9999")
         self.assertEqual(config.schedule.poll_interval_seconds, 30)
         self.assertEqual(config.schedule.digest_interval_minutes, 60)
-        self.assertEqual(config.storage.db_path, Path("data/test.db"))
+        self.assertEqual(config.storage.data_dir, Path("data/test"))
 
     def test_loads_token_from_dotenv(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

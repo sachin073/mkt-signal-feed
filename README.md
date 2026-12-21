@@ -41,7 +41,7 @@ src/signalfeed/
   clients/                 raw HTTP API clients only
     telegram.py            Telegram Bot API
     twitter.py             X (Twitter) API v2
-  persistence/store.py     SQLite storage
+  persistence/store.py     file storage (JSONL + OCR text files)
   config.py                config.toml + .env loader
   models.py                RawPost model
   logs.py                  logging setup (stderr + file)
@@ -88,7 +88,7 @@ Secrets go in `.env` (ignored by git). Settings go in `config.toml` (also ignore
 | `[telegram]` | `api_base` | `https://api.telegram.org` | Official Bot API URL. Tests point it to a fake server. |
 | `[schedule]` | `digest_interval_minutes` | `1440` | Digest period (daily). For the future `run` command. |
 | `[schedule]` | `poll_interval_seconds` | `60` | Poll period. For the future `run` command. |
-| `[storage]` | `db_path` | `data/signalfeed.db` | SQLite file. |
+| `[storage]` | `data_dir` | `data/store` | Folder for the data files. |
 | `[digest]` | `target_chat` | `""` | Target channel: `@username` or numeric id (`-100...`). Not a channel title. |
 | `[digest]` | `max_items` | `10` | Item limit for `send` (not used by `digest`). |
 | `[digest]` | `window_hours` | `24` | Time window for `send` (not used by `digest`). |
@@ -105,7 +105,7 @@ Use `--config path/to/config.toml` on any command to pick another config file.
 
 ### Telegram (Bot API)
 
-The bot reads posts from channels where it is an admin. Telegram sends these posts as `channel_post` updates. `poll` fetches them with `getUpdates`, saves them to `raw_posts` in SQLite, and drops duplicates by channel + message id. The update offset is saved in the `meta` table, so a second `poll` adds 0 new posts.
+The bot reads posts from channels where it is an admin. Telegram sends these posts as `channel_post` updates. `poll` fetches them with `getUpdates`, saves them to `raw_posts.jsonl` in the data folder, and drops duplicates by channel + message id. The update offset is saved in `meta.json`, so a second `poll` adds 0 new posts.
 
 The bot must be an admin in the source channel. Telegram does not send old posts: post a new message after you add the bot as admin.
 
@@ -129,7 +129,7 @@ Run commands in the project root, in WSL Ubuntu. Use `uv run python -m signalfee
   poll [twitter]: fetched 2, saved 2 new
   poll done: fetched 2, saved 2 new
   ```
-- `ocr` — download PDF and image posts from Telegram and extract their text with Docling + RapidOCR. The text is saved in `raw_posts.ocr_text` and used in the digest when a post has no caption. Prints one line per post (first line of OCR text, or an error line), then `ocr done: processed X, failed Y`.
+- `ocr` — first runs `poll` to fetch new posts, then downloads PDF and image posts from Telegram and extracts their text with Docling + RapidOCR. The text is saved as a readable file in `data/store/ocr/` (`.md` from Docling Markdown, else `.txt`). The file name comes from the title of the OCR text (up to five words joined with `_`). The text is also stored as `ocr_text` for the post. The digest uses it when a post has no caption. Prints the poll lines, then one line per post (first line of OCR text, or an error line), then `ocr done: processed X, failed Y`.
 - `digest` — build the digest from every unsent post in the DB and print it. No time window, no item limit, no send, no state change.
 - `send` — build the digest from unsent posts in the window (up to `max_items`), send it to `digest.target_chat` with `sendMessage`, and save the digest and sent items. A second run sends nothing new.
 - `run` — poll and send on a schedule. Not built yet.

@@ -48,9 +48,14 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print kept items with their source link. No send.",
     )
-    subparsers.add_parser(
+    ocr_parser = subparsers.add_parser(
         "ocr",
         help="Download PDF and image posts and extract their text with Docling.",
+    )
+    ocr_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Process all media posts again, even those with OCR text.",
     )
     subparsers.add_parser(
         "send", help="Send the digest of new posts to the target channel."
@@ -65,7 +70,7 @@ def _cmd_poll(config_path: str) -> int:
     config = load_config(config_path)
     total_fetched = 0
     total_saved = 0
-    with Store(config.storage.db_path) as store:
+    with Store(config.storage.data_dir) as store:
         client = TelegramBotClient(
             config.telegram.bot_token, config.telegram.api_base
         )
@@ -102,7 +107,7 @@ def _cmd_poll(config_path: str) -> int:
 
 def _cmd_digest(config_path: str) -> int:
     config = load_config(config_path)
-    with Store(config.storage.db_path) as store:
+    with Store(config.storage.data_dir) as store:
         # Show every unsent post in the DB, no time window or item limit.
         posts = select_unsent_posts(store, config.digest, all_posts=True)
     messages = build_digest(posts)
@@ -115,14 +120,18 @@ def _cmd_digest(config_path: str) -> int:
     return 0
 
 
-def _cmd_ocr(config_path: str) -> int:
+def _cmd_ocr(config_path: str, force: bool = False) -> int:
+    # Fetch new posts first, so OCR can process posts that just arrived.
+    poll_rc = _cmd_poll(config_path)
+    if poll_rc != 0:
+        return poll_rc
     config = load_config(config_path)
     if not config.ocr.enabled:
         print("ocr done: disabled in config")
         return 0
-    with Store(config.storage.db_path) as store:
+    with Store(config.storage.data_dir) as store:
         client = TelegramBotClient(config.telegram.bot_token, config.telegram.api_base)
-        result = run_ocr(store, client, config.ocr.media_dir)
+        result = run_ocr(store, client, config.ocr.media_dir, force=force)
     for line in result.lines:
         print(line)
     print(f"ocr done: processed {result.processed}, failed {result.failed}")
@@ -131,7 +140,7 @@ def _cmd_ocr(config_path: str) -> int:
 
 def _cmd_send(config_path: str) -> int:
     config = load_config(config_path)
-    with Store(config.storage.db_path) as store:
+    with Store(config.storage.data_dir) as store:
         client = TelegramBotClient(config.telegram.bot_token, config.telegram.api_base)
         result = send_digest(store, client, config.digest)
     if result.items == 0:
@@ -154,7 +163,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "digest":
             return _cmd_digest(args.config)
         if args.command == "ocr":
-            return _cmd_ocr(args.config)
+            return _cmd_ocr(args.config, force=args.force)
         if args.command == "send":
             return _cmd_send(args.config)
     except (ConfigError, TelegramApiError, TwitterApiError) as exc:
