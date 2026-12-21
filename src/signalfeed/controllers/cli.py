@@ -48,6 +48,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print kept items with their source link. No send.",
     )
+    digest_parser.add_argument(
+        "--max-messages",
+        type=int,
+        default=None,
+        help="Maximum digest messages (default: digest.max_messages).",
+    )
     ocr_parser = subparsers.add_parser(
         "ocr",
         help="Download PDF and image posts and extract their text with Docling.",
@@ -57,8 +63,14 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Process all media posts again, even those with OCR text.",
     )
-    subparsers.add_parser(
+    send_parser = subparsers.add_parser(
         "send", help="Send the digest of new posts to the target channel."
+    )
+    send_parser.add_argument(
+        "--max-messages",
+        type=int,
+        default=None,
+        help="Maximum digest messages (default: digest.max_messages).",
     )
     subparsers.add_parser(
         "run", help="Poll and send on a schedule. (not implemented yet)"
@@ -105,12 +117,14 @@ def _cmd_poll(config_path: str) -> int:
     return 0
 
 
-def _cmd_digest(config_path: str) -> int:
+def _cmd_digest(config_path: str, max_messages: int | None = None) -> int:
     config = load_config(config_path)
     with Store(config.storage.data_dir) as store:
         # Show every unsent post in the DB, no time window or item limit.
         posts = select_unsent_posts(store, config.digest, all_posts=True)
-    messages = build_digest(posts)
+        reports = store.list_ocr_reports()
+    limit = max_messages if max_messages else config.digest.max_messages
+    messages = build_digest(posts, max_messages=limit, reports=reports)
     if not messages:
         logger.info("digest: no unsent posts")
         print("digest: no new posts")
@@ -150,11 +164,13 @@ def _cmd_ocr(config_path: str, force: bool = False) -> int:
     return 1 if result.failed else 0
 
 
-def _cmd_send(config_path: str) -> int:
+def _cmd_send(config_path: str, max_messages: int | None = None) -> int:
     config = load_config(config_path)
     with Store(config.storage.data_dir) as store:
         client = TelegramBotClient(config.telegram.bot_token, config.telegram.api_base)
-        result = send_digest(store, client, config.digest)
+        result = send_digest(
+            store, client, config.digest, max_messages=max_messages
+        )
     if result.items == 0:
         print("send done: nothing new")
     else:
@@ -173,11 +189,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "poll":
             return _cmd_poll(args.config)
         if args.command == "digest":
-            return _cmd_digest(args.config)
+            return _cmd_digest(args.config, max_messages=args.max_messages)
         if args.command == "ocr":
             return _cmd_ocr(args.config, force=args.force)
         if args.command == "send":
-            return _cmd_send(args.config)
+            return _cmd_send(args.config, max_messages=args.max_messages)
     except (ConfigError, TelegramApiError, TwitterApiError) as exc:
         logger.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)

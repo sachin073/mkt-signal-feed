@@ -183,7 +183,7 @@ class SendEndToEndTest(unittest.TestCase):
             first = run("send")
             self.assertEqual(first.returncode, 0, first.stderr)
             self.assertIn("send done: sent 3 items in 1 message(s)", first.stdout)
-            self.assertEqual(len(server.messages), 1)
+            self.assertEqual(len(server.messages), 2)
             sent = server.messages[0]
             self.assertEqual(sent["chat_id"], "@digest_target")
             self.assertIn("[PDF] results.pdf", sent["text"])
@@ -192,11 +192,15 @@ class SendEndToEndTest(unittest.TestCase):
             self.assertIn("[image]", sent["text"])
             self.assertIn("https://t.me/beta_markets/12", sent["text"])
             self.assertIn("3 items from 2 channels", sent["text"])
+            reply = server.messages[1]
+            self.assertEqual(reply["chat_id"], "@digest_target")
+            self.assertIn("processed 3 item(s)", reply["text"])
+            self.assertIn("OCR: not processed", reply["text"])
 
             second = run("send")
             self.assertEqual(second.returncode, 0, second.stderr)
             self.assertIn("send done: nothing new", second.stdout)
-            self.assertEqual(len(server.messages), 1)
+            self.assertEqual(len(server.messages), 2)
 
             with Store(data_dir) as store:
                 self.assertEqual(store.count_digests(), 1)
