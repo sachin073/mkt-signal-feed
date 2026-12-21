@@ -91,6 +91,40 @@ class OcrTest(unittest.TestCase):
                 self.assertIn("RELIANCE", digest_text)
                 self.assertIn("Q4 profit up 12 percent", digest_text)
 
+    def test_force_reprocesses_posts_with_ocr_text(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with Store(Path(tmp) / "store") as store:
+                store.save_raw_posts(
+                    [
+                        make_media_post(
+                            1,
+                            media_kind="document",
+                            file_id="doc-1",
+                            file_name="results.pdf",
+                        )
+                    ]
+                )
+                client = FakeClient()
+                with mock.patch(
+                    "signalfeed.services.ocr.extract_document_text",
+                    side_effect=[
+                        ("# FIRST\n\nOld text", ".md"),
+                        ("# SECOND\n\nNew text", ".md"),
+                    ],
+                ):
+                    first = run_ocr(store, client, Path(tmp) / "media")
+                    skipped = run_ocr(store, client, Path(tmp) / "media")
+                    forced = run_ocr(
+                        store, client, Path(tmp) / "media", force=True
+                    )
+                self.assertEqual(first.processed, 1)
+                self.assertEqual(skipped.processed, 0)
+                self.assertEqual(forced.processed, 1)
+                self.assertEqual(
+                    store.list_raw_posts()[0].ocr_text,
+                    "# SECOND\n\nNew text",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
