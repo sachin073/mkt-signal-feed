@@ -131,7 +131,13 @@ def _cmd_ocr(config_path: str, force: bool = False) -> int:
         return 0
     with Store(config.storage.data_dir) as store:
         client = TelegramBotClient(config.telegram.bot_token, config.telegram.api_base)
-        result = run_ocr(store, client, config.ocr.media_dir, force=force)
+        result = run_ocr(
+            store,
+            client,
+            config.ocr.media_dir,
+            force=force,
+            page_workers=config.ocr.page_workers,
+        )
     for line in result.lines:
         print(line)
     print(f"ocr done: processed {result.processed}, failed {result.failed}")

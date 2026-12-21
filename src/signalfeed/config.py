@@ -48,6 +48,7 @@ class DigestConfig:
 class OcrConfig:
     enabled: bool = True
     media_dir: Path = Path("data/media")
+    page_workers: int = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,6 +158,7 @@ def load_config(
         ocr=OcrConfig(
             enabled=bool(ocr_raw.get("enabled", True)),
             media_dir=Path(ocr_raw.get("media_dir", "data/media")),
+            page_workers=int(ocr_raw.get("page_workers", 2)),
         ),
         twitter=TwitterConfig(
             enabled=twitter_enabled,

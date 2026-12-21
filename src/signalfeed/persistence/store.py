@@ -3,6 +3,7 @@
 Layout inside the data directory:
 - raw_posts.jsonl: one post per line, without OCR text.
 - ocr/<channel>_<message_id>.md: the OCR text of one post (Markdown, else .txt).
+- reports/<channel>_<message_id>.md: one per-page status report per post.
 - meta.json: key/value settings (for example the Telegram update offset).
 - digests.jsonl: one sent digest per line.
 - sent_items.jsonl: one sent item key per line.
@@ -68,6 +69,13 @@ def _ocr_file_name(
     return f"{stem}{suffix}"
 
 
+def _report_file_name(channel: str, message_id: int) -> str:
+    safe = "".join(
+        ch if ch.isalnum() or ch in "_-" else "_" for ch in channel
+    ).strip("_")
+    return f"{safe or 'channel'}_{message_id}.md"
+
+
 def _source_url(record: dict[str, object]) -> str:
     """Return the public link to the source post of a record."""
     channel = str(record.get("channel", ""))
@@ -125,6 +133,8 @@ class Store:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self._ocr_dir = self.data_dir / "ocr"
         self._ocr_dir.mkdir(parents=True, exist_ok=True)
+        self._reports_dir = self.data_dir / "reports"
+        self._reports_dir.mkdir(parents=True, exist_ok=True)
         self._posts_path = self.data_dir / "raw_posts.jsonl"
         self._meta_path = self.data_dir / "meta.json"
         self._digests_path = self.data_dir / "digests.jsonl"
@@ -203,6 +213,7 @@ class Store:
             "file_id": post.file_id,
             "ocr_file": ocr_file,
             "ocr_note": post.ocr_note,
+            "ocr_report": "",
             "source": post.source,
         }
 
@@ -258,6 +269,40 @@ class Store:
     def posts_missing_ocr(self) -> list[RawPost]:
         """Return media posts that have not been through OCR yet."""
         return [post for post in self.posts_with_media() if not post.ocr_text]
+
+    def _update_record_fields(
+        self,
+        channel: str,
+        message_id: int,
+        fields: dict[str, object],
+    ) -> bool:
+        records = self._read_jsonl(self._posts_path)
+        changed = False
+        for record in records:
+            if (
+                str(record.get("channel", "")) == channel
+                and int(str(record.get("message_id", 0))) == message_id
+            ):
+                record.update(fields)
+                changed = True
+        if changed:
+            body = "".join(
+                json.dumps(record, ensure_ascii=False) + "\n" for record in records
+            )
+            _write_atomic(self._posts_path, body)
+        return changed
+
+    def save_ocr_report(
+        self, channel: str, message_id: int, report_text: str
+    ) -> str:
+        """Save the per-page status report and link it in raw_posts.jsonl."""
+        name = _report_file_name(channel, message_id)
+        _write_atomic(self._reports_dir / name, report_text)
+        relative = f"reports/{name}"
+        self._update_record_fields(
+            channel, message_id, {"ocr_report": relative}
+        )
+        return relative
 
     def save_ocr_text(
         self,

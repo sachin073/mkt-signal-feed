@@ -61,6 +61,9 @@ class OcrTest(unittest.TestCase):
                         ("# RELIANCE\n\nQ4 profit up 12 percent", ".md"),
                         ("# TCS\n\nBuyback approved", ".md"),
                     ],
+                ), mock.patch(
+                    "signalfeed.services.ocr.split_pdf_to_pages",
+                    side_effect=lambda pdf, pages_dir: [pdf],
                 ):
                     result = run_ocr(store, client, Path(tmp) / "media")
                 self.assertEqual(result.processed, 2)
@@ -90,6 +93,13 @@ class OcrTest(unittest.TestCase):
                 self.assertIn("[PDF] results.pdf", digest_text)
                 self.assertIn("RELIANCE", digest_text)
                 self.assertIn("Q4 profit up 12 percent", digest_text)
+                report = (
+                    Path(tmp) / "store" / "reports" / "alpha_stocks_1.md"
+                ).read_text(encoding="utf-8")
+                self.assertIn("pages: 1 | parsed: 1 | empty: 0 | failed: 0", report)
+                self.assertIn(
+                    "page 001: PENDING -> PARSED (docling_standard,", report
+                )
 
     def test_force_reprocesses_posts_with_ocr_text(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -111,6 +121,9 @@ class OcrTest(unittest.TestCase):
                         ("# FIRST\n\nOld text", ".md"),
                         ("# SECOND\n\nNew text", ".md"),
                     ],
+                ), mock.patch(
+                    "signalfeed.services.ocr.split_pdf_to_pages",
+                    side_effect=lambda pdf, pages_dir: [pdf],
                 ):
                     first = run_ocr(store, client, Path(tmp) / "media")
                     skipped = run_ocr(store, client, Path(tmp) / "media")

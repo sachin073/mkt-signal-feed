@@ -94,6 +94,7 @@ Secrets go in `.env` (ignored by git). Settings go in `config.toml` (also ignore
 | `[digest]` | `window_hours` | `24` | Time window for `send` (not used by `digest`). |
 | `[ocr]` | `enabled` | `true` | Turn OCR on or off. |
 | `[ocr]` | `media_dir` | `data/media` | Where Telegram files are saved. |
+| `[ocr]` | `page_workers` | `2` | Page threads for OCR. Each thread loads its own Docling model copy. |
 | `[twitter]` | `enabled` | `false` | Read X posts with `poll`. Needs `TWITTER_BEARER_TOKEN`. |
 | `[twitter]` | `api_base` | `https://api.x.com/2` | X API v2 URL. |
 | `[twitter]` | `users` | `[]` | Handles to read, without `@`. |
@@ -129,7 +130,7 @@ Run commands in the project root, in WSL Ubuntu. Use `uv run python -m signalfee
   poll [twitter]: fetched 2, saved 2 new
   poll done: fetched 2, saved 2 new
   ```
-- `ocr` — first runs `poll` to fetch new posts, then downloads PDF and image posts from Telegram and extracts their text with Docling + RapidOCR. The text is saved as a readable file in `data/store/ocr/` (`.md` from Docling Markdown, else `.txt`). The file name comes from the title of the OCR text (up to five words joined with `_`). The text is also stored as `ocr_text` for the post. The digest uses it when a post has no caption. Prints the poll lines, then one line per post (first line of OCR text, or an error line), then `ocr done: processed X, failed Y`.
+- `ocr` — first runs `poll` to fetch new posts, then downloads PDF and image posts from Telegram and extracts their text with Docling + RapidOCR. The text is saved as a readable file in `data/store/ocr/` (`.md` from Docling Markdown, else `.txt`). The file name comes from the title of the OCR text (up to five words joined with `_`). For a PDF, the file is first split into page PDFs and the pages run in parallel. Each post gets a per-page status report in `data/store/reports/`, with one line per page: `PENDING -> PARSED`, `EMPTY`, or `FAILED` and the reason. The text is also stored as `ocr_text` for the post. The digest uses it when a post has no caption. Prints the poll lines, then one line per post (first line of OCR text, or an error line), then `ocr done: processed X, failed Y`.
 - `digest` — build the digest from every unsent post in the DB and print it. No time window, no item limit, no send, no state change.
 - `send` — build the digest from unsent posts in the window (up to `max_items`), send it to `digest.target_chat` with `sendMessage`, and save the digest and sent items. A second run sends nothing new.
 - `run` — poll and send on a schedule. Not built yet.

@@ -32,6 +32,8 @@ window_hours = 24
 enabled = true
 # Files downloaded from Telegram are saved here, relative to the project root.
 media_dir = "data/media"
+# Number of page threads for OCR. Each thread loads its own Docling model copy.
+page_workers = 2
 
 [twitter]
 # Read recent posts from X (Twitter) users with the official X API v2.

@@ -11,6 +11,8 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pypdfium2 as pdfium
+
 from signalfeed.models import RawPost
 from signalfeed.persistence.store import Store
 from signalfeed.services.digest import build_digest
@@ -22,6 +24,9 @@ ASSET_PDF = Path(__file__).resolve().parents[1] / "assets" / "au-ppt.pdf"
 class AuPptMarkdownOcrTest(unittest.TestCase):
     def test_ocr_on_au_ppt_keeps_markdown_structure_and_front_matter(self) -> None:
         payload = ASSET_PDF.read_bytes()
+        document = pdfium.PdfDocument(str(ASSET_PDF))
+        expected_pages = len(document)
+        document.close()
 
         class FakeClient:
             def get_file(self, file_id: str) -> str:
@@ -53,6 +58,28 @@ class AuPptMarkdownOcrTest(unittest.TestCase):
                 self.assertEqual(result.processed, 1)
                 self.assertEqual(result.failed, 0)
                 self.assertEqual(store.posts_missing_ocr(), [])
+
+                pages_dir = Path(tmp) / "media" / "pages" / "_alpha_stocks_1"
+                page_files = sorted(pages_dir.glob("page_*.pdf"))
+                self.assertEqual(len(page_files), expected_pages)
+                self.assertEqual(page_files[0].name, "page_001.pdf")
+
+                report_path = (
+                    Path(tmp) / "store" / "reports" / "alpha_stocks_1.md"
+                )
+                self.assertTrue(report_path.is_file())
+                report_lines = report_path.read_text(
+                    encoding="utf-8"
+                ).splitlines()
+                page_lines = [
+                    line for line in report_lines if line.startswith("page ")
+                ]
+                self.assertEqual(len(page_lines), expected_pages)
+                self.assertIn(f"pages: {expected_pages} |", report_lines[1])
+                self.assertIn(
+                    "page 001: PENDING -> PARSED (docling_standard,",
+                    page_lines[0],
+                )
 
                 post = store.list_raw_posts()[0]
                 text = post.ocr_text

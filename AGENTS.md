@@ -20,7 +20,8 @@ When the user asks for status (for example "status", "where are we", or from a p
    - Unit tests: `uv run python -m unittest discover -s tests/unit -v`.
    - Last OCR lines: `grep -i "ocr" data/signalfeed.log | tail -20`.
    - Store summary: count of records in `data/store/raw_posts.jsonl` and files in `data/store/ocr/`.
-2. Say clearly what is not stored. For example, per-page status is not saved yet.
+   - Page reports: list files in `data/store/reports/` and show the `pages:` summary line and any page that is not `PARSED`.
+2. Say clearly what is not stored. Do not claim per-page status if the report file is missing.
 3. Show open items from `docs/work-order.md` and `docs/TASKS.md`.
 4. Say what failed, what was not checked, and what is next.
 5. Start with the most important line. Use short sentences and one idea per sentence.

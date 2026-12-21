@@ -25,15 +25,18 @@ Run the steps in this order: `poll`, then `ocr`, then `send`. `digest` is for lo
    - `getFile` with the post `file_id` → gets `file_path`.
    - Downloads the file from `https://api.telegram.org/file/bot<token>/<file_path>` to `[ocr] media_dir` (default `data/media`).
    - The file name is `<channel>_<message_id><ext>`. The extension comes from `file_name` or `file_path`; photos default to `.jpg`.
-4. Docling extracts the text from the file (`extract_document_text`):
+4. For a PDF, the file is first split into one PDF per page under `[ocr] media_dir/pages/<channel>_<message_id>/page_NNN.pdf`. Image posts are one page.
+5. Docling extracts the text from each page (`extract_document_text`):
+   - Pages run in parallel with `[ocr] page_workers` threads (default 2).
    - `DocumentConverter` with a PDF pipeline. Layout and table models use the GPU when PyTorch sees one (`AcceleratorDevice.AUTO`), and fall back to CPU when not.
    - RapidOCR on onnxruntime reads text from images and scanned PDF pages.
-   - The converter is built once per process. Models load on the first use. The first run downloads the models (about 0.5 GB or more) to the user cache. Later runs use the cache.
-5. The text keeps its line breaks and paragraphs (`_clean_text`), is cut to 4,000,000 characters, and is saved to `ocr/<title>.md` using Docling's Markdown export. The file name comes from the title of the OCR text: up to five words from the first non-empty line, joined with `_`. The `.md` file starts with YAML front matter: `channel`, `message_id`, `posted_at`, `source`, `source_url`, `media_kind`, `file_name`, `file_id` and `ocr_note`. The store removes this block when it reads the text for the digest. If Markdown is empty or fails, plain text is saved to `<title>.txt` instead. When the text is cut, a warning is logged and the post gets `ocr_note` in `raw_posts.jsonl`, with a message like `OCR text cut off: saved 4000000 of 5234567 chars`.
-6. A failed file does not stop the run. It logs a warning, counts as `failed`, and the loop continues.
-7. For each post, it prints one line: `<channel> <message_id>: <first line of OCR text>` when it works, or `<channel> <message_id>: OCR failed: <error>` when it fails. A file with no text counts as failed.
-8. Last line: `ocr done: processed X, failed Y`. The exit code is 1 when `failed > 0`, else 0.
-9. Docling, RapidOCR and Transformers log lines, warnings and progress bars are hidden, so the terminal shows only the result lines.
+   - The converter is built once per worker thread. Models load on first use. The first run downloads the models (about 0.5 GB or more) to the user cache. Later runs use the cache.
+   - Each page gets a final state: `PENDING -> PARSED`, `PENDING -> EMPTY` (reason: no text found), or `PENDING -> FAILED` (reason: error). The post report is saved in `data/store/reports/<channel>_<message_id>.md` with one line per page.
+6. The page text keeps its line breaks and paragraphs (`_clean_text`), is joined in page order, is cut to 4,000,000 characters, and is saved to `ocr/<title>.md` using Docling's Markdown export. The file name comes from the title of the OCR text: up to five words from the first non-empty line, joined with `_`. The `.md` file starts with YAML front matter: `channel`, `message_id`, `posted_at`, `source`, `source_url`, `media_kind`, `file_name`, `file_id` and `ocr_note`. The store removes this block when it reads the text for the digest. If Markdown is empty or fails, plain text is saved to `<title>.txt` instead. When the text is cut, a warning is logged and the post gets `ocr_note` in `raw_posts.jsonl`, with a message like `OCR text cut off: saved 4000000 of 5234567 chars`.
+7. A failed file does not stop the run. It logs a warning, counts as `failed`, and the loop continues.
+8. For each post, it prints one line: `<channel> <message_id>: <first line of OCR text>` when it works, or `<channel> <message_id>: OCR failed: <error>` when it fails. A file with no text counts as failed.
+9. Last line: `ocr done: processed X, failed Y`. The exit code is 1 when `failed > 0`, else 0.
+10. Docling, RapidOCR and Transformers log lines, warnings and progress bars are hidden, so the terminal shows only the result lines.
 
 Limits to know:
 
