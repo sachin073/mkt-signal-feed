@@ -2,6 +2,46 @@
 
 Milestones follow the three goals. Each task has a check so we know it is done.
 
+## Priority order (open tasks)
+
+Order from the `prioritize-work` skill. Pick the lowest step first. Do not start a higher step while a lower step has an open critical gap. A real secret leak goes before step 1.
+
+### Step 1 — Minimal working output
+
+1. **M3-T6** — handle the 4096-character digest limit so `digest` works with many items.
+2. **M4-T1** — `run` command: poll on a timer and send digests.
+3. **M2-T1, M2-T2, M2-T3** — parser, rule filter and duplicate drop.
+4. **M5-T1 to M5-T5** — vector DB, indexing, retrieval and RAG in digest.
+5. **M6-T2, M6-T3** — LLM title and description, saved in DB, with fallback.
+
+### Step 2 — Testing by human
+
+6. **M3-T4** — real send test to a private target channel. (Box is marked `[x]`, but the note says real send is not done.)
+7. **M4-T3** — setup steps in README.
+8. **M2-T4, M2-T5** — unit tests and `digest --dry-run`.
+9. **M5-T7, M5-T9** — RAG tests and plain stock search.
+10. **M6-T6, M6-T8, M6-T10** — local model compare, tests and verification mode.
+11. **M8-T5** — real X bearer token test with 2 handles.
+
+### Step 3 — Enhancement: more breadth
+
+12. **M4-T2** — logging and retry on network errors.
+13. **M5-T6, M5-T8** — `[rag]` config and ticker/company tags.
+14. **M6-T4, M6-T5, M6-T7, M6-T9** — LLM config, local backend, cost cap and stock analysis.
+15. **M8-T6** — X photo OCR.
+
+### Step 4 — Refactor for people and AI tokens
+
+16. **M6-T1** — check Docling Rust for faster parsing.
+
+### Step 5 — Security
+
+17. **M9-T1 to M9-T5** — SOPS encrypted secrets.
+
+### Step 6 — UI and end to end
+
+18. **M7-T1 to M7-T12** — mobile web app and end-to-end flows.
+
 ## M0 — Project setup
 
 - [x] **M0-T1** Add project files: `.gitignore`, `.env.example`, `config.example.toml`, `src/signalfeed/` package skeleton. Also `pyproject.toml` for `uv`.

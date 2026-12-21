@@ -20,7 +20,7 @@ def make_post(channel: str = "@test_channel", message_id: int = 1) -> RawPost:
 class StoreTest(unittest.TestCase):
     def test_saves_new_posts_and_skips_duplicates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with Store(Path(tmp) / "test.db") as store:
+            with Store(Path(tmp) / "store") as store:
                 posts = [make_post(message_id=1), make_post(message_id=2)]
                 self.assertEqual(store.save_raw_posts(posts), 2)
                 self.assertEqual(store.save_raw_posts(posts), 0)

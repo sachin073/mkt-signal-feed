@@ -141,12 +141,12 @@ class SendEndToEndTest(unittest.TestCase):
         ) as server:
             tmp_path = Path(tmp)
             config_path = tmp_path / "config.toml"
-            db_path = tmp_path / "signalfeed.db"
+            data_dir = tmp_path / "store"
             config_path.write_text(
                 "[telegram]\n"
                 f'api_base = "{server.api_base}"\n\n'
                 "[storage]\n"
-                f'db_path = "{db_path.as_posix()}"\n\n'
+                f'data_dir = "{data_dir.as_posix()}"\n\n'
                 "[digest]\n"
                 'target_chat = "@digest_target"\n'
                 "max_items = 10\n"
@@ -198,7 +198,7 @@ class SendEndToEndTest(unittest.TestCase):
             self.assertIn("send done: nothing new", second.stdout)
             self.assertEqual(len(server.messages), 1)
 
-            with Store(db_path) as store:
+            with Store(data_dir) as store:
                 self.assertEqual(store.count_digests(), 1)
                 self.assertEqual(len(store.list_sent_keys()), 3)
                 posts = store.list_raw_posts()

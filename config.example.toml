@@ -14,8 +14,8 @@ digest_interval_minutes = 1440
 poll_interval_seconds = 60
 
 [storage]
-# SQLite database file, relative to the project root.
-db_path = "data/signalfeed.db"
+# Folder for the data files, relative to the project root.
+data_dir = "data/store"
 
 [digest]
 # Target Telegram channel for the digest. Use @username or a numeric chat id.
@@ -32,6 +32,48 @@ window_hours = 24
 enabled = true
 # Files downloaded from Telegram are saved here, relative to the project root.
 media_dir = "data/media"
+# Number of page threads for OCR. Each thread loads its own Docling model copy.
+page_workers = 2
+
+[ocr.quality]
+# Zero-LLM quality gate after every extraction step. OpenCV + rules only.
+# A page that fails the gate goes to the fallbacks below, or to manual review.
+enabled = true
+# Fewer meaningful text lines than this: RETRY.
+min_text_lines = 10
+# A markdown table with fewer extracted rows than this: RETRY.
+min_table_rows = 1
+# Empty table cell ratio above this (when a table exists): RETRY.
+max_empty_table_cell_ratio = 0.35
+# High dark pixel ratio with fewer words than high_visual_max_words: RETRY.
+high_dark_pixel_ratio = 0.15
+high_visual_max_words = 20
+# Large dark graphic region with very few characters: RETRY.
+large_graphic_area_ratio = 0.10
+low_chars_for_visual = 50
+# A page with no text and almost no dark pixels is treated as blank (EMPTY).
+blank_dark_pixel_ratio = 0.002
+
+[ocr.fallback_local]
+# Level 1: local VLM (for example Granite Vision through Ollama).
+# Uses an OpenAI-compatible /chat/completions endpoint with an image input.
+# Optional API key: put LOCAL_VLM_API_KEY in .env (not needed for Ollama).
+enabled = false
+base_url = "http://127.0.0.1:11434/v1"
+model = "granite3.2-vision"
+timeout_seconds = 120
+max_output_tokens = 1500
+
+[ocr.fallback_cloud]
+# Level 2: frontier cloud VLM (any OpenAI-compatible endpoint).
+# Needs the API key in .env. The key name comes from api_key_env.
+# If no fallback resolves a page, the page goes to data/store/review_queue.jsonl.
+enabled = false
+base_url = "https://api.openai.com/v1"
+model = ""
+api_key_env = "CLOUD_VLM_API_KEY"
+timeout_seconds = 120
+max_output_tokens = 1500
 
 [twitter]
 # Read recent posts from X (Twitter) users with the official X API v2.

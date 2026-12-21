@@ -254,7 +254,7 @@ class RealOcrTest(unittest.TestCase):
                 dest.write_bytes(payload)
                 return dest
 
-        with Store(Path(self.tmp_dir) / "test.db") as store:
+        with Store(Path(self.tmp_dir) / "store") as store:
             store.save_raw_posts(
                 [
                     RawPost(

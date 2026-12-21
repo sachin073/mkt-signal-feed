@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+from signalfeed.config import QualityGateConfig
 from signalfeed.models import RawPost
 from signalfeed.persistence.store import Store
 from signalfeed.services.digest import build_digest
@@ -42,7 +43,7 @@ def make_media_post(
 class OcrTest(unittest.TestCase):
     def test_ocr_extracts_pdf_and_image_text_and_digest_uses_it(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with Store(Path(tmp) / "test.db") as store:
+            with Store(Path(tmp) / "store") as store:
                 store.save_raw_posts(
                     [
                         make_media_post(
@@ -56,23 +57,101 @@ class OcrTest(unittest.TestCase):
                 )
                 client = FakeClient()
                 with mock.patch(
-                    "signalfeed.services.ocr.extract_text",
-                    return_value="RELIANCE Q4 profit up 12 percent",
+                    "signalfeed.services.ocr.extract_document_text",
+                    side_effect=[
+                        ("# RELIANCE\n\nQ4 profit up 12 percent", ".md"),
+                        ("# TCS\n\nBuyback approved", ".md"),
+                    ],
+                ), mock.patch(
+                    "signalfeed.services.ocr.split_pdf_to_pages",
+                    side_effect=lambda pdf, pages_dir: [pdf],
                 ):
-                    result = run_ocr(store, client, Path(tmp) / "media")
+                    result = run_ocr(
+                        store,
+                        client,
+                        Path(tmp) / "media",
+                        quality=QualityGateConfig(enabled=False),
+                    )
                 self.assertEqual(result.processed, 2)
                 self.assertEqual(result.failed, 0)
                 self.assertEqual(store.posts_missing_ocr(), [])
                 posts = store.list_raw_posts()
                 self.assertEqual(
-                    posts[0].ocr_text, "RELIANCE Q4 profit up 12 percent"
+                    posts[0].ocr_text,
+                    "# RELIANCE\n\nQ4 profit up 12 percent",
                 )
+                ocr_files = sorted(
+                    p.name for p in (Path(tmp) / "store" / "ocr").iterdir()
+                )
+                self.assertIn("RELIANCE.md", ocr_files)
+                markdown = (
+                    Path(tmp) / "store" / "ocr" / "RELIANCE.md"
+                ).read_text(encoding="utf-8")
+                self.assertIn('channel: "@alpha_stocks"', markdown)
+                self.assertIn(
+                    'source_url: "https://t.me/alpha_stocks/1"', markdown
+                )
+                self.assertTrue(markdown.endswith("# RELIANCE\n\nQ4 profit up 12 percent"))
                 self.assertEqual(
                     client.downloaded[0][0], "documents/results.pdf"
                 )
                 digest_text = build_digest(posts)[0].text
                 self.assertIn("[PDF] results.pdf", digest_text)
-                self.assertIn("RELIANCE Q4 profit up 12 percent", digest_text)
+                self.assertIn("RELIANCE", digest_text)
+                self.assertIn("Q4 profit up 12 percent", digest_text)
+                report = (
+                    Path(tmp) / "store" / "reports" / "alpha_stocks_1.md"
+                ).read_text(encoding="utf-8")
+                self.assertIn("pages: 1 | parsed: 1 | empty: 0 | failed: 0", report)
+                self.assertIn(
+                    "page 001: PENDING -> PARSED (docling_standard,", report
+                )
+
+    def test_force_reprocesses_posts_with_ocr_text(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with Store(Path(tmp) / "store") as store:
+                store.save_raw_posts(
+                    [
+                        make_media_post(
+                            1,
+                            media_kind="document",
+                            file_id="doc-1",
+                            file_name="results.pdf",
+                        )
+                    ]
+                )
+                client = FakeClient()
+                with mock.patch(
+                    "signalfeed.services.ocr.extract_document_text",
+                    side_effect=[
+                        ("# FIRST\n\nOld text", ".md"),
+                        ("# SECOND\n\nNew text", ".md"),
+                    ],
+                ), mock.patch(
+                    "signalfeed.services.ocr.split_pdf_to_pages",
+                    side_effect=lambda pdf, pages_dir: [pdf],
+                ):
+                    quality = QualityGateConfig(enabled=False)
+                    first = run_ocr(
+                        store, client, Path(tmp) / "media", quality=quality
+                    )
+                    skipped = run_ocr(
+                        store, client, Path(tmp) / "media", quality=quality
+                    )
+                    forced = run_ocr(
+                        store,
+                        client,
+                        Path(tmp) / "media",
+                        force=True,
+                        quality=quality,
+                    )
+                self.assertEqual(first.processed, 1)
+                self.assertEqual(skipped.processed, 0)
+                self.assertEqual(forced.processed, 1)
+                self.assertEqual(
+                    store.list_raw_posts()[0].ocr_text,
+                    "# SECOND\n\nNew text",
+                )
 
 
 if __name__ == "__main__":

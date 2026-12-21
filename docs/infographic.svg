@@ -1,13 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="920" viewBox="0 0 1200 920" font-family="Arial, Helvetica, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1060" viewBox="0 0 1200 1060" font-family="Arial, Helvetica, sans-serif">
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
       <path d="M0,0 L0,6 L9,3 z" fill="#475569"/>
     </marker>
   </defs>
-  <rect width="1200" height="920" fill="#f8fafc"/>
+  <rect width="1200" height="1060" fill="#f8fafc"/>
 
   <text x="40" y="50" font-size="30" font-weight="bold" fill="#0f172a">mkt-signal-feed — Working Features</text>
-  <text x="40" y="78" font-size="16" fill="#475569">Status on 19 Dec 2026. Green = working. Amber = code done, real test pending.</text>
+  <text x="40" y="78" font-size="16" fill="#475569">Status on 21 Dec 2026. Green = working. Amber = code done, real test or manual setup pending.</text>
 
   <!-- Inputs -->
   <rect x="40" y="110" width="250" height="96" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
@@ -29,59 +29,71 @@
   <text x="368" y="234" font-size="13" fill="#166534">one line per source</text>
   <text x="368" y="254" font-size="12" fill="#166534">uses saved offset</text>
 
-  <!-- SQLite -->
+  <!-- File store -->
   <line x1="505" y1="216" x2="555" y2="216" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
   <rect x="565" y="160" width="175" height="112" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
   <text x="583" y="190" font-size="18" font-weight="bold" fill="#14532d">raw_posts</text>
-  <text x="583" y="214" font-size="13" fill="#166534">SQLite store</text>
+  <text x="583" y="214" font-size="13" fill="#166534">file store (JSONL)</text>
   <text x="583" y="234" font-size="13" fill="#166534">drop duplicates</text>
   <text x="583" y="254" font-size="12" fill="#166534">text + media + source</text>
 
   <!-- OCR -->
   <line x1="740" y1="216" x2="790" y2="216" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
-  <rect x="800" y="150" width="350" height="132" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
-  <text x="818" y="180" font-size="18" font-weight="bold" fill="#14532d">ocr — Docling + RapidOCR</text>
-  <text x="818" y="204" font-size="13" fill="#166534">PDF and images · GPU layout, CPU OCR</text>
-  <text x="818" y="224" font-size="13" fill="#166534">saves raw_posts.ocr_text (4000 chars)</text>
-  <text x="818" y="244" font-size="13" fill="#166534">quiet terminal · first line or error per post</text>
-  <text x="818" y="264" font-size="12" fill="#166534">8 real OCR tests pass</text>
+  <rect x="800" y="110" width="360" height="188" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <text x="818" y="140" font-size="18" font-weight="bold" fill="#14532d">ocr — page by page</text>
+  <text x="818" y="164" font-size="12.5" fill="#166534">PDF split to page PDFs · pages run in parallel</text>
+  <text x="818" y="184" font-size="12.5" fill="#166534">Docling + RapidOCR · Markdown + front matter</text>
+  <text x="818" y="204" font-size="12.5" fill="#166534">per-page report · gate reply after each step</text>
+  <text x="818" y="224" font-size="12.5" fill="#166534">quality gate: OpenCV + rules only, no LLM</text>
+  <text x="818" y="244" font-size="12.5" fill="#166534">fallback L1 local VLM · L2 cloud VLM (optional)</text>
+  <text x="818" y="264" font-size="12.5" fill="#166534">unresolved page → manual review queue</text>
+  <text x="818" y="286" font-size="11.5" fill="#166534">au-ppt.pdf: 48 pages parsed in 66.9s</text>
+
+  <!-- Page pipeline detail -->
+  <line x1="975" y1="298" x2="975" y2="328" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="40" y="338" width="1120" height="156" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+  <text x="58" y="366" font-size="17" font-weight="bold" fill="#0c4a6e">Page pipeline and quality gate</text>
+  <text x="58" y="392" font-size="13" fill="#075985">PENDING → docling_standard (page PDF) → gate PASS → PARSED · saved as ocr/&lt;title&gt;.md with source front matter</text>
+  <text x="58" y="416" font-size="13" fill="#075985">gate RETRY → level 1 local VLM → gate → level 2 cloud VLM → gate → still RETRY → MANUAL_REVIEW (review_queue.jsonl)</text>
+  <text x="58" y="440" font-size="13" fill="#075985">gate rules: zero_characters · low_text_lines · high_visual_density_low_text · table_without_rows · empty_table_cells · dark_regions_low_text</text>
+  <text x="58" y="464" font-size="13" fill="#075985">outputs: ocr/&lt;title&gt;.md · reports/&lt;channel&gt;_&lt;message_id&gt;.md · data/store/review_queue.jsonl · data/media/pages/</text>
+  <text x="58" y="484" font-size="11.5" fill="#92400e">Fallback L1/L2 code is done. It needs an endpoint and key in config.toml / .env (manual setup, not tested yet).</text>
 
   <!-- Arrow down to digest -->
-  <line x1="975" y1="282" x2="975" y2="330" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="975" y1="494" x2="975" y2="530" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
 
   <!-- Digest builder -->
-  <rect x="360" y="340" width="790" height="132" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
-  <text x="378" y="372" font-size="18" font-weight="bold" fill="#14532d">digest — build text from unsent posts</text>
-  <text x="378" y="398" font-size="14" fill="#166534">Each item: title | description | media file name | Source: &lt;url&gt;</text>
-  <text x="378" y="420" font-size="13" fill="#166534">Title and description from caption, else OCR text · cut at 4096 chars per message</text>
-  <text x="378" y="440" font-size="13" fill="#166534">digest command prints every unsent post · send takes time window and max_items</text>
-  <text x="378" y="460" font-size="12" fill="#166534">M2 parse/filter not active yet</text>
+  <rect x="360" y="536" width="790" height="132" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <text x="378" y="568" font-size="18" font-weight="bold" fill="#14532d">digest — build text from unsent posts</text>
+  <text x="378" y="594" font-size="14" fill="#166534">Each item: title | description | media file name | Source: &lt;url&gt;</text>
+  <text x="378" y="616" font-size="13" fill="#166534">Title and description from caption, else OCR text · cut at 4096 chars per message</text>
+  <text x="378" y="636" font-size="13" fill="#166534">digest command prints every unsent post · send takes time window and max_items</text>
+  <text x="378" y="656" font-size="12" fill="#166534">M2 parse/filter not active yet</text>
 
   <!-- Outputs -->
-  <line x1="580" y1="472" x2="520" y2="530" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
-  <line x1="800" y1="472" x2="860" y2="530" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="580" y1="668" x2="520" y2="726" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="800" y1="668" x2="860" y2="726" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
 
-  <rect x="360" y="540" width="320" height="110" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
-  <text x="378" y="570" font-size="17" font-weight="bold" fill="#14532d">digest CLI output</text>
-  <text x="378" y="594" font-size="13" fill="#166534">prints text · no send · no state change</text>
-  <text x="378" y="614" font-size="13" fill="#166534">all unsent posts, newest first</text>
-  <text x="378" y="634" font-size="12" fill="#166534">Verified on real DB (4 items)</text>
+  <rect x="360" y="736" width="320" height="110" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <text x="378" y="766" font-size="17" font-weight="bold" fill="#14532d">digest CLI output</text>
+  <text x="378" y="790" font-size="13" fill="#166534">prints text · no send · no state change</text>
+  <text x="378" y="810" font-size="13" fill="#166534">all unsent posts, newest first</text>
+  <text x="378" y="830" font-size="12" fill="#166534">Verified on real store (4 items)</text>
 
-  <rect x="720" y="540" width="430" height="110" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
-  <text x="738" y="570" font-size="17" font-weight="bold" fill="#78350f">send to Telegram channel</text>
-  <text x="738" y="594" font-size="13" fill="#92400e">saves digests + sent_items · second run sends nothing</text>
-  <text x="738" y="614" font-size="13" fill="#92400e">Code + fake-server e2e test done</text>
-  <text x="738" y="634" font-size="12" fill="#92400e">Real send pending: set target_chat to @username, bot admin</text>
+  <rect x="720" y="736" width="430" height="110" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+  <text x="738" y="766" font-size="17" font-weight="bold" fill="#78350f">send to Telegram channel</text>
+  <text x="738" y="790" font-size="13" fill="#92400e">saves digests + sent_items · second run sends nothing</text>
+  <text x="738" y="810" font-size="13" fill="#92400e">Code + fake-server e2e test done</text>
+  <text x="738" y="830" font-size="12" fill="#92400e">Real send pending: set target_chat to @username, bot admin</text>
 
   <!-- Foundations bar -->
-  <rect x="40" y="690" width="1120" height="90" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
-  <text x="58" y="718" font-size="17" font-weight="bold" fill="#0c4a6e">Foundations in place</text>
-  <text x="58" y="742" font-size="13" fill="#075985">Layered code (controller / service / source / client / persistence) · small files · logging to stderr + data/signalfeed.log · config.toml + .env</text>
-  <text x="58" y="764" font-size="13" fill="#075985">Secret guardrail before LLM · git pre-commit + pre-push hooks block plain secrets · 18 unit tests + 10 integration tests pass</text>
+  <rect x="40" y="870" width="1120" height="90" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+  <text x="58" y="898" font-size="17" font-weight="bold" fill="#0c4a6e">Foundations in place</text>
+  <text x="58" y="922" font-size="13" fill="#075985">Layered code (controller / service / source / client / persistence) · small files · logging to stderr + data/signalfeed.log · config.toml + .env</text>
+  <text x="58" y="944" font-size="13" fill="#075985">Secret guardrail before LLM · git pre-commit + pre-push hooks block plain secrets · 24 unit tests + au-ppt integration test (48 pages) pass</text>
 
   <!-- Planned -->
-  <rect x="40" y="800" width="1120" height="90" rx="12" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
-  <text x="58" y="828" font-size="17" font-weight="bold" fill="#334155">Next — planned</text>
-  <text x="58" y="852" font-size="13" fill="#475569">M4 run schedule + retry · M5 vector DB knowledge base + RAG + stock search · M6 LLM digest + stock analysis (local or cloud)</text>
-  <text x="58" y="874" font-size="13" fill="#475569">M7 mobile web app + phone lite LLM · M8 real X test + X media OCR · M9 SOPS encrypted secrets</text>
+  <rect x="40" y="976" width="1120" height="64" rx="12" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
+  <text x="58" y="1002" font-size="17" font-weight="bold" fill="#334155">Next — planned</text>
+  <text x="58" y="1026" font-size="13" fill="#475569">M4 run schedule + retry · M5 vector DB + RAG + stock search · M6 LLM digest + stock analysis · M7 mobile app · M8 real X test · M9 SOPS secrets</text>
 </svg>

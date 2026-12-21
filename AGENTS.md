@@ -10,6 +10,24 @@ These rules apply to every change in `mkt-signal-feed`.
 
 Also follow `WORKING-RULES.md` (simple English, secrets guardrail, no plain secrets in git).
 
+## Status reports
+
+When the user asks for status (for example "status", "where are we", or from a phone), give a detailed status in simple English. Follow these steps:
+
+1. Run the checks in WSL Ubuntu and report the real output:
+   - `git status --short`, current branch, and `git log --oneline -5`.
+   - Open pull requests: number, title, branch, and last commit.
+   - Unit tests: `uv run python -m unittest discover -s tests/unit -v`.
+   - Last OCR lines: `grep -i "ocr" data/signalfeed.log | tail -20`.
+   - Store summary: count of records in `data/store/raw_posts.jsonl` and files in `data/store/ocr/`.
+   - Page reports: list files in `data/store/reports/` and show the `pages:` summary line and any page that is not `PARSED` (include its gate reply).
+   - Manual review queue: count records in `data/store/review_queue.jsonl` and show unresolved pages.
+2. Say clearly what is not stored. Do not claim per-page status if the report file is missing.
+3. Show open items from `docs/work-order.md` and `docs/TASKS.md`.
+4. Say what failed, what was not checked, and what is next.
+5. Start with the most important line. Use short sentences and one idea per sentence.
+6. If the computer is unreachable, say so. Do not claim a check passed without seeing the output.
+
 ## Test layout
 
 - Unit tests mirror the source path. For `src/signalfeed/services/digest.py`, the test is `tests/unit/services/test_digest.py`. For `src/signalfeed/persistence/store.py`, the test is `tests/unit/persistence/test_store.py`.

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_CONFIG_PATH = Path("config.toml")
@@ -34,7 +34,7 @@ class ScheduleConfig:
 
 @dataclass(frozen=True, slots=True)
 class StorageConfig:
-    db_path: Path = Path("data/signalfeed.db")
+    data_dir: Path = Path("data/store")
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,9 +45,49 @@ class DigestConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class QualityGateConfig:
+    """Thresholds for the zero-LLM extraction-completeness check."""
+
+    enabled: bool = True
+    min_text_lines: int = 10
+    min_table_rows: int = 1
+    max_empty_table_cell_ratio: float = 0.35
+    high_dark_pixel_ratio: float = 0.15
+    high_visual_max_words: int = 20
+    large_graphic_area_ratio: float = 0.10
+    low_chars_for_visual: int = 50
+    blank_dark_pixel_ratio: float = 0.002
+
+
+@dataclass(frozen=True, slots=True)
+class FallbackConfig:
+    """Settings for one vision fallback level (local VLM or cloud VLM)."""
+
+    enabled: bool = False
+    base_url: str = ""
+    model: str = ""
+    api_key_env: str = ""
+    api_key: str = field(default="", repr=False)
+    timeout_seconds: int = 120
+    max_output_tokens: int = 1500
+
+
+@dataclass(frozen=True, slots=True)
 class OcrConfig:
     enabled: bool = True
     media_dir: Path = Path("data/media")
+    page_workers: int = 2
+    quality: QualityGateConfig = QualityGateConfig()
+    fallback_local: FallbackConfig = FallbackConfig(
+        base_url="http://127.0.0.1:11434/v1",
+        model="granite3.2-vision",
+        api_key_env="LOCAL_VLM_API_KEY",
+    )
+    fallback_cloud: FallbackConfig = FallbackConfig(
+        base_url="https://api.openai.com/v1",
+        model="",
+        api_key_env="CLOUD_VLM_API_KEY",
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +107,74 @@ class AppConfig:
     digest: DigestConfig = DigestConfig()
     ocr: OcrConfig = OcrConfig()
     twitter: TwitterConfig = TwitterConfig()
+
+
+def _load_quality(raw: Mapping[str, object]) -> QualityGateConfig:
+    defaults = QualityGateConfig()
+    return QualityGateConfig(
+        enabled=bool(raw.get("enabled", defaults.enabled)),
+        min_text_lines=int(raw.get("min_text_lines", defaults.min_text_lines)),
+        min_table_rows=int(raw.get("min_table_rows", defaults.min_table_rows)),
+        max_empty_table_cell_ratio=float(
+            raw.get(
+                "max_empty_table_cell_ratio",
+                defaults.max_empty_table_cell_ratio,
+            )
+        ),
+        high_dark_pixel_ratio=float(
+            raw.get("high_dark_pixel_ratio", defaults.high_dark_pixel_ratio)
+        ),
+        high_visual_max_words=int(
+            raw.get("high_visual_max_words", defaults.high_visual_max_words)
+        ),
+        large_graphic_area_ratio=float(
+            raw.get("large_graphic_area_ratio", defaults.large_graphic_area_ratio)
+        ),
+        low_chars_for_visual=int(
+            raw.get("low_chars_for_visual", defaults.low_chars_for_visual)
+        ),
+        blank_dark_pixel_ratio=float(
+            raw.get("blank_dark_pixel_ratio", defaults.blank_dark_pixel_ratio)
+        ),
+    )
+
+
+def _load_fallback(
+    raw: Mapping[str, object],
+    defaults: FallbackConfig,
+    env_vars: Mapping[str, str],
+    *,
+    section: str,
+    key_required: bool,
+) -> FallbackConfig:
+    enabled = bool(raw.get("enabled", defaults.enabled))
+    base_url = str(raw.get("base_url", defaults.base_url)).strip().rstrip("/")
+    model = str(raw.get("model", defaults.model)).strip()
+    api_key_env = str(raw.get("api_key_env", defaults.api_key_env)).strip()
+    api_key = env_vars.get(api_key_env, "").strip() if api_key_env else ""
+    if enabled and not base_url:
+        raise ConfigError(f"ocr.{section}.base_url is empty.")
+    if enabled and not model:
+        raise ConfigError(
+            f"ocr.{section}.model is empty. Set a model in config.toml."
+        )
+    if enabled and key_required and not api_key:
+        raise ConfigError(
+            f"{api_key_env} is not set. Put it in .env or the environment."
+        )
+    return FallbackConfig(
+        enabled=enabled,
+        base_url=base_url,
+        model=model,
+        api_key_env=api_key_env,
+        api_key=api_key,
+        timeout_seconds=int(
+            raw.get("timeout_seconds", defaults.timeout_seconds)
+        ),
+        max_output_tokens=int(
+            raw.get("max_output_tokens", defaults.max_output_tokens)
+        ),
+    )
 
 
 def load_dotenv(path: Path) -> dict[str, str]:
@@ -117,7 +225,11 @@ def load_config(
     storage_raw = raw.get("storage", {})
     digest_raw = raw.get("digest", {})
     ocr_raw = raw.get("ocr", {})
+    quality_raw = ocr_raw.get("quality", {})
+    local_raw = ocr_raw.get("fallback_local", {})
+    cloud_raw = ocr_raw.get("fallback_cloud", {})
     twitter_raw = raw.get("twitter", {})
+    ocr_defaults = OcrConfig()
 
     twitter_enabled = bool(twitter_raw.get("enabled", False))
     twitter_users = tuple(
@@ -147,7 +259,7 @@ def load_config(
             ),
         ),
         storage=StorageConfig(
-            db_path=Path(storage_raw.get("db_path", "data/signalfeed.db"))
+            data_dir=Path(storage_raw.get("data_dir", "data/store"))
         ),
         digest=DigestConfig(
             target_chat=str(digest_raw.get("target_chat", "")).strip(),
@@ -157,6 +269,22 @@ def load_config(
         ocr=OcrConfig(
             enabled=bool(ocr_raw.get("enabled", True)),
             media_dir=Path(ocr_raw.get("media_dir", "data/media")),
+            page_workers=int(ocr_raw.get("page_workers", 2)),
+            quality=_load_quality(quality_raw),
+            fallback_local=_load_fallback(
+                local_raw,
+                ocr_defaults.fallback_local,
+                env_vars,
+                section="fallback_local",
+                key_required=False,
+            ),
+            fallback_cloud=_load_fallback(
+                cloud_raw,
+                ocr_defaults.fallback_cloud,
+                env_vars,
+                section="fallback_cloud",
+                key_required=True,
+            ),
         ),
         twitter=TwitterConfig(
             enabled=twitter_enabled,

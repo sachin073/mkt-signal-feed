@@ -24,4 +24,5 @@ class RawPost:
     file_name: str = ""
     file_id: str = ""
     ocr_text: str = ""
+    ocr_note: str = ""  # Warning when OCR text was cut off.
     source: str = "telegram"  # "telegram" or "twitter"

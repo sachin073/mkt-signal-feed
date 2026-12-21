@@ -67,6 +67,7 @@ def title_and_description(post: RawPost) -> tuple[str, str]:
     """
     body_text = post.text.strip() or post.ocr_text.strip()
     lines = [" ".join(line.split()) for line in body_text.splitlines()]
+    lines = [line.lstrip("#").strip() for line in lines if line]
     lines = [line for line in lines if line]
     if not lines:
         return "", ""
