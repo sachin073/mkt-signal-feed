@@ -25,6 +25,9 @@ target_chat = ""
 max_items = 10
 # Only posts from the last X hours go in a digest.
 window_hours = 24
+# Maximum number of Telegram messages in one digest. Extra items wait for
+# the next send. Override per run with `send --max-messages N`.
+max_messages = 10
 
 [ocr]
 # Extract text from PDF and image posts with Docling + RapidOCR.

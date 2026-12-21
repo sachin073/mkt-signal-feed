@@ -306,6 +306,20 @@ class Store:
         )
         return relative
 
+    def list_ocr_reports(self) -> dict[str, str]:
+        """Return saved OCR reports, keyed by '<channel>:<message_id>'."""
+        reports: dict[str, str] = {}
+        for record in self._read_jsonl(self._posts_path):
+            report_file = str(record.get("ocr_report", ""))
+            if not report_file:
+                continue
+            path = self.data_dir / report_file
+            if not path.is_file():
+                continue
+            key = f"{record.get('channel', '')}:{record.get('message_id', '')}"
+            reports[key] = path.read_text(encoding="utf-8")
+        return reports
+
     def save_review_items(
         self,
         channel: str,
