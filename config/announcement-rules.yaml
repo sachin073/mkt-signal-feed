@@ -1,0 +1,113 @@
+# Static announcement filter rules. Case-insensitive keyword matching.
+# Exclusions are checked first. Then inclusions. Default is SKIP.
+
+default_action: SKIP
+
+exclusions:
+  - name: trading_window
+    keywords:
+      - trading window
+      - closure of trading window
+
+  - name: routine_compliance
+    keywords:
+      - newspaper advertisement
+      - newspaper publication
+      - certificate under regulation
+      - routine certificate
+      - investor meeting intimation
+      - analyst / investor meet - intimation
+
+inclusions:
+  - name: order_received
+    keywords:
+      - order received
+      - purchase order
+      - letter of award
+      - contract awarded
+      - work order
+
+  - name: order_cancelled
+    keywords:
+      - order cancellation
+      - cancellation of contract
+
+  - name: acquisition
+    keywords:
+      - acquisition
+      - acquired
+      - acquisition of shares
+
+  - name: divestment
+    keywords:
+      - divestment
+      - disinvestment
+      - stake sale
+
+  - name: fundraising
+    keywords:
+      - preferential issue
+      - qualified institutional placement
+      - qip
+      - rights issue
+      - fund raising
+
+  - name: promoter_changes
+    keywords:
+      - promoter
+      - promoter group
+      - pledge
+      - invocation of pledge
+
+  - name: management_changes
+    keywords:
+      - resignation of director
+      - appointment of director
+      - key managerial personnel
+      - change in management
+
+  - name: regulatory_actions
+    keywords:
+      - sebi order
+      - regulatory action
+      - penalty
+      - show cause notice
+
+  - name: material_litigation
+    keywords:
+      - material litigation
+      - litigation
+
+  - name: capex
+    keywords:
+      - capital expenditure
+      - capacity expansion
+      - new manufacturing facility
+      - expansion project
+
+  - name: new_business
+    keywords:
+      - new business
+      - new business initiative
+
+  - name: joint_venture
+    keywords:
+      - joint venture
+
+  - name: subsidiary_changes
+    keywords:
+      - subsidiary
+      - wholly owned subsidiary
+
+  - name: financial_results
+    keywords:
+      - financial results
+      - quarterly results
+      - audited results
+      - annual results
+
+  - name: material_business_update
+    keywords:
+      - material business update
+      - press release
+      - media release

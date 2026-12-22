@@ -1,13 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1060" viewBox="0 0 1200 1060" font-family="Arial, Helvetica, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1320" viewBox="0 0 1200 1320" font-family="Arial, Helvetica, sans-serif">
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
       <path d="M0,0 L0,6 L9,3 z" fill="#475569"/>
     </marker>
   </defs>
-  <rect width="1200" height="1060" fill="#f8fafc"/>
+  <rect width="1200" height="1320" fill="#f8fafc"/>
 
   <text x="40" y="50" font-size="30" font-weight="bold" fill="#0f172a">mkt-signal-feed — Working Features</text>
-  <text x="40" y="78" font-size="16" fill="#475569">Status on 21 Dec 2026. Green = working. Amber = code done, real test or manual setup pending.</text>
+  <text x="40" y="78" font-size="16" fill="#475569">Status on 22 Dec 2026. Green = working or unit tested. Amber = code done, live test or manual setup pending.</text>
 
   <!-- Inputs -->
   <rect x="40" y="110" width="250" height="96" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
@@ -86,14 +86,25 @@
   <text x="738" y="810" font-size="13" fill="#92400e">Code + fake-server e2e test done</text>
   <text x="738" y="830" font-size="12" fill="#92400e">Real send pending: set target_chat to @username, bot admin</text>
 
+  <!-- Stock data downloader lane -->
+  <rect x="40" y="870" width="1120" height="212" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <text x="58" y="900" font-size="17" font-weight="bold" fill="#14532d">Stock data downloader (download / run)</text>
+  <text x="58" y="924" font-size="13" fill="#166534">Stock list from config/stocks.csv or Markdown · company names and Screener URLs · dedupe · unresolved names logged</text>
+  <text x="58" y="946" font-size="13" fill="#166534">Four types: announcements (static rules, exclusions then inclusions, default SKIP) · investor presentations · concall transcripts · shareholding patterns</text>
+  <text x="58" y="968" font-size="13" fill="#166534">Batches of 5 companies in parallel (bounded) · company failure isolated · retries + throttle · no CAPTCHA bypass</text>
+  <text x="58" y="990" font-size="13" fill="#166534">Files: data/company/&lt;Stock_Name&gt;/{Stock_Name}_{type}_{original_file}.{ext} · same bytes = existing · changed version keeps __hash8 suffix</text>
+  <text x="58" y="1012" font-size="13" fill="#166534">Log: logs/batch-job-status.log (append-only JSONL) · batch start/complete, stock, type, status, downloaded, skipped, reason</text>
+  <text x="58" y="1034" font-size="13" fill="#166534">download repeats every 60 min with no overlap · run polls Telegram/X every 60 s and starts the download scheduler in parallel</text>
+  <text x="58" y="1058" font-size="12" fill="#92400e">Unit tests pass (42 total). Live Screener download and live run loop are not tested yet.</text>
+
   <!-- Foundations bar -->
-  <rect x="40" y="870" width="1120" height="90" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
-  <text x="58" y="898" font-size="17" font-weight="bold" fill="#0c4a6e">Foundations in place</text>
-  <text x="58" y="922" font-size="13" fill="#075985">Layered code (controller / service / source / client / persistence) · small files · logging to stderr + data/signalfeed.log · config.toml + .env</text>
-  <text x="58" y="944" font-size="13" fill="#075985">Secret guardrail before LLM · git pre-commit + pre-push hooks block plain secrets · 24 unit tests + au-ppt integration test (48 pages) pass</text>
+  <rect x="40" y="1100" width="1120" height="90" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+  <text x="58" y="1128" font-size="17" font-weight="bold" fill="#0c4a6e">Foundations in place</text>
+  <text x="58" y="1152" font-size="13" fill="#075985">Layered code (controller / service / source / client / persistence) · small files · logging to stderr + data/signalfeed.log · config.toml + .env</text>
+  <text x="58" y="1174" font-size="13" fill="#075985">Secret guardrail before LLM · git pre-commit + pre-push hooks block plain secrets · 42 unit tests + au-ppt integration test (48 pages) pass</text>
 
   <!-- Planned -->
-  <rect x="40" y="976" width="1120" height="64" rx="12" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
-  <text x="58" y="1002" font-size="17" font-weight="bold" fill="#334155">Next — planned</text>
-  <text x="58" y="1026" font-size="13" fill="#475569">M4 run schedule + retry · M5 vector DB + RAG + stock search · M6 LLM digest + stock analysis · M7 mobile app · M8 real X test · M9 SOPS secrets</text>
+  <rect x="40" y="1206" width="1120" height="64" rx="12" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
+  <text x="58" y="1232" font-size="17" font-weight="bold" fill="#334155">Next — planned</text>
+  <text x="58" y="1256" font-size="13" fill="#475569">M4 run schedule + digest send + retry · M5 vector DB + RAG + stock search · M6 LLM digest + stock analysis · M7 mobile app · M8 real X test · M9 SOPS secrets</text>
 </svg>
