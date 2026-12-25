@@ -26,3 +26,46 @@ class RawPost:
     ocr_text: str = ""
     ocr_note: str = ""  # Warning when OCR text was cut off.
     source: str = "telegram"  # "telegram" or "twitter"
+
+
+@dataclass(frozen=True, slots=True)
+class StockCompany:
+    """One resolved company in the stock universe."""
+
+    name: str
+    url: str
+
+
+@dataclass(frozen=True, slots=True)
+class AnnouncementAttachment:
+    """One downloadable attachment of an announcement."""
+
+    url: str
+    file_name: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Announcement:
+    """Announcement metadata discovered from a company page."""
+
+    stock: str
+    title: str
+    category: str
+    source_url: str
+    attachments: tuple[AnnouncementAttachment, ...] = ()
+    published_at: str = ""
+    filing_date: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class DiscoveredDocument:
+    """One presentation, concall transcript or shareholding file."""
+
+    stock: str
+    category: str
+    title: str
+    url: str
+    file_name: str = ""
+    published_at: str = ""
+    reporting_period: str = ""
+    identifier: str = ""

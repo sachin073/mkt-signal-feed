@@ -3,6 +3,7 @@
 Reads posts from Telegram channels and X (Twitter) users, extracts text from PDF files and images with OCR, builds a short digest, and sends it to a target Telegram channel.
 
 - [Working features infographic](docs/infographic.svg)
+- [Stock data downloader infographic](docs/downloader-infographic.svg)
 - [Design](docs/DESIGN.md)
 - [OCR and digest flow](docs/FLOW.md)
 - [Task plan](docs/TASKS.md)
@@ -21,7 +22,7 @@ Reads posts from Telegram channels and X (Twitter) users, extracts text from PDF
 | Knowledge base (vector DB) + RAG | Planned (M5). |
 | LLM digest, local or cloud | Planned (M6). |
 | Mobile web app | Planned (M7). |
-| Nightly run (`run` command) | Planned (M4). |
+| Continuous run (`run` command) | Polls Telegram/X on a timer and runs stock downloads in parallel. |
 
 ## Code layout (layers)
 
@@ -37,15 +38,25 @@ src/signalfeed/
     pdf_pages.py           split PDF to page PDFs, build per-page report
     quality_gate.py        zero-LLM page check (OpenCV + rules)
     fallback.py            level 1 local VLM and level 2 cloud VLM adapters
-  sources/                 turn API data into RawPost objects
+    stock_universe.py      load config/stocks.csv or .md and resolve names
+    announcement_rules.py  static keyword rules and filter decision
+    company_download.py    download all four document types for one company
+    batch_download.py      batch parallel download cycle and status log
+    download_scheduler.py  hourly timer, no overlapping cycles
+  sources/                 turn API data into RawPost objects and page links
     base.py                PostSource interface
     telegram.py            Telegram channel posts
     twitter.py             X (Twitter) user posts
+    screener.py            Screener company page link discovery
+    html_tree.py           small HTML tree helper
   clients/                 raw HTTP API clients only
     telegram.py            Telegram Bot API
     twitter.py             X (Twitter) API v2
     vision.py              OpenAI-compatible vision chat client (local or cloud)
+    screener.py            Screener search, page fetch and file download
   persistence/store.py     file storage (JSONL + OCR text files)
+  persistence/company_store.py  data/company/<Stock_Name>/ files
+  persistence/batch_log.py      logs/batch-job-status.log (JSON Lines)
   config.py                config.toml + .env loader
   models.py                RawPost model
   logs.py                  logging setup (stderr + file)
@@ -111,6 +122,11 @@ Secrets go in `.env` (ignored by git). Settings go in `config.toml` (also ignore
 | `[twitter]` | `api_base` | `https://api.x.com/2` | X API v2 URL. |
 | `[twitter]` | `users` | `[]` | Handles to read, without `@`. |
 | `[twitter]` | `max_results` | `10` | Posts asked per user per poll (5 to 100). |
+| `[stocks]` | `file`, `rules_file` | `config/stocks.csv`, `config/announcement-rules.yaml` | Stock universe file and static announcement rules. |
+| `[stocks]` | `data_dir`, `status_log` | `data/company`, `logs/batch-job-status.log` | Document folder and append-only JSONL status log. |
+| `[stocks]` | `lookback_days`, `api_base`, `max_retries`, `requests_per_minute` | see example | Look-back window, Screener URL, retry and throttle settings. |
+| `[execution]` | `batch_size`, `parallel_processing` | `5`, `true` | Companies per batch and parallel run inside a batch. |
+| `[scheduler]` | `run_on_startup`, `interval_minutes` | `true`, `60` | Start the first cycle at once, then repeat hourly. |
 
 Use `--config path/to/config.toml` on any command to pick another config file.
 
@@ -145,7 +161,8 @@ Run commands in the project root, in WSL Ubuntu. Use `uv run python -m signalfee
 - `ocr` — first runs `poll` to fetch new posts, then downloads PDF and image posts from Telegram and extracts their text with Docling + RapidOCR. The text is saved as a readable file in `data/store/ocr/` (`.md` from Docling Markdown, else `.txt`). The file name comes from the title of the OCR text (up to five words joined with `_`). For a PDF, the file is first split into page PDFs and the pages run in parallel. Each page goes through a zero-LLM quality gate (OpenCV + rules). A page that fails the gate tries the level 1 local VLM, then the level 2 cloud VLM, when enabled. Unresolved pages go to `MANUAL_REVIEW` and are saved in `data/store/review_queue.jsonl`. Each post gets a per-page status report in `data/store/reports/`, with one line per page: `PARSED`, `EMPTY`, `FAILED`, or `MANUAL_REVIEW`, plus the gate reply after each step (for example `gate: PASS` or `gate: RETRY [low_text_lines]`). The text is also stored as `ocr_text` for the post. The digest uses it when a post has no caption. Prints the poll lines, then one line per post (first line of OCR text, or an error line), then `ocr done: processed X, failed Y, manual review pages Z`.
 - `digest` — build the digest from every unsent post in the DB and print it. No time window, no item limit, no send, no state change.
 - `send` — build the digest from unsent posts in the window (up to `max_items`), send it to `digest.target_chat` with `sendMessage`, and save the digest and sent items. A second run sends nothing new.
-- `run` — poll and send on a schedule. Not built yet.
+- `download` — download stock documents (announcements, investor presentations, concall transcripts, shareholding patterns) for the stocks in `config/stocks.csv` or a Markdown list. It starts one collection at once, then repeats every `scheduler.interval_minutes` and skips a cycle if the old one is still running. Use `download --once` for one cycle. Files go in `data/company/<Stock_Name>/` and status lines go in `logs/batch-job-status.log`. Announcements use static rules from `config/announcement-rules.yaml`.
+- `run` — poll Telegram/X every `schedule.poll_interval_seconds` and, when `[stocks] enabled = true`, start the download scheduler in parallel. Polls and downloads do not overlap with their own previous run. Stop with Ctrl+C.
 
 Each command writes short log lines to stderr and to `data/signalfeed.log`. The file shows the command start, each poll, each OCR step, each send, and errors.
 

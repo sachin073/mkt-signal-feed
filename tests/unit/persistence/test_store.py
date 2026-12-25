@@ -36,6 +36,22 @@ class StoreTest(unittest.TestCase):
             store.set_meta("key", "2")
             self.assertEqual(store.get_meta("key"), "2")
 
+    def test_ocr_report_is_saved_and_listed(self) -> None:
+        with Store(":memory:") as store:
+            store.save_raw_posts([make_post(message_id=3)])
+            report = (
+                "pages: 1 | parsed: 1 | empty: 0 | failed: 0 | "
+                "manual_review: 0\n"
+                "page 001: PENDING -> PARSED (docling_standard, 90 chars; "
+                "gate: PASS)\n"
+            )
+            self.assertEqual(
+                store.save_ocr_report("@test_channel", 3, report),
+                "reports/test_channel_3.md",
+            )
+            reports = store.list_ocr_reports()
+            self.assertEqual(reports["@test_channel:3"], report)
+
 
 if __name__ == "__main__":
     unittest.main()

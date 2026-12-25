@@ -8,7 +8,7 @@ from signalfeed.config import (
     StorageConfig,
     TelegramConfig,
 )
-from signalfeed.controllers.cli import _cmd_ocr
+from signalfeed.controllers.cli import _cmd_ocr, _cmd_run
 from signalfeed.services.ocr import OcrResult
 
 
@@ -45,6 +45,40 @@ class OcrCommandTest(unittest.TestCase):
 
         self.assertEqual(rc, 0)
         self.assertEqual(calls, ["poll", "ocr"])
+
+    def test_run_command_starts_poll_and_download_schedulers(self) -> None:
+        config = AppConfig(
+            telegram=TelegramConfig(bot_token="test-token"),
+            schedule=ScheduleConfig(),
+            storage=StorageConfig(),
+        )
+        started: list[str] = []
+        poll_scheduler = mock.Mock()
+        download_scheduler = mock.Mock()
+
+        def fake_start_download_scheduler(*args: object, **kwargs: object) -> object:
+            started.append("download")
+            return download_scheduler
+
+        def fake_wait(schedulers: object) -> None:
+            started.append("wait")
+
+        with mock.patch(
+            "signalfeed.controllers.cli.load_config", return_value=config
+        ), mock.patch(
+            "signalfeed.controllers.cli.PollScheduler", return_value=poll_scheduler
+        ), mock.patch(
+            "signalfeed.controllers.cli.start_download_scheduler",
+            side_effect=fake_start_download_scheduler,
+        ), mock.patch(
+            "signalfeed.controllers.cli._run_schedulers_until_stop",
+            side_effect=fake_wait,
+        ):
+            rc = _cmd_run("config.toml")
+
+        self.assertEqual(rc, 0)
+        poll_scheduler.start.assert_called_once()
+        self.assertEqual(started, ["download", "wait"])
 
 
 if __name__ == "__main__":

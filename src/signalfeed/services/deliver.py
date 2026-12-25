@@ -9,7 +9,11 @@ from datetime import datetime, timedelta
 from signalfeed.config import ConfigError, DigestConfig
 from signalfeed.models import RawPost, utc_now
 from signalfeed.persistence.store import Store
-from signalfeed.services.digest import build_digest, post_key
+from signalfeed.services.digest import (
+    build_digest,
+    build_processing_reply,
+    post_key,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -48,16 +52,39 @@ def select_unsent_posts(
     return posts[: digest_config.max_items]
 
 
+def send_processing_reply(
+    client: object,
+    chat: str,
+    posts: list[RawPost],
+    reports: dict[str, str],
+) -> int:
+    """Send the processing reply for the sent posts back to the channel."""
+    messages = build_processing_reply(posts, reports)
+    for message in messages:
+        client.send_message(chat, message)  # type: ignore[attr-defined]
+    logger.info(
+        "send: processing reply in %d message(s) to %s",
+        len(messages),
+        chat,
+    )
+    return len(messages)
+
+
 def send_digest(
     store: Store,
     client: object,
     digest_config: DigestConfig,
     *,
     now: datetime | None = None,
+    max_messages: int | None = None,
 ) -> SendResult:
     """Build the digest from new posts, send it, and record what was sent.
 
-    If there are no new posts, nothing is sent.
+    The digest is cut into at most `max_messages` messages
+    (`digest.max_messages` when not given). Posts that do not fit stay
+    unsent, so the next send picks them up. After the digest, one
+    processing reply goes back to the channel. If there are no new posts,
+    nothing is sent.
     """
     now = now or utc_now()
     if not digest_config.target_chat.strip():
@@ -69,7 +96,12 @@ def send_digest(
     if not posts:
         logger.info("send: no new posts")
         return SendResult(items=0, messages=0)
-    messages = build_digest(posts, now=now)
+    limit = max_messages if max_messages else digest_config.max_messages
+    reports = store.list_ocr_reports()
+    messages = build_digest(
+        posts, now=now, max_messages=limit, reports=reports
+    )
+    sent_posts = [post for message in messages for post in message.posts]
     for index, message in enumerate(messages, start=1):
         logger.info(
             "send: message %d/%d to %s (%d chars)",
@@ -82,13 +114,25 @@ def send_digest(
     body = "\n\n".join(message.text for message in messages)
     digest_id = store.record_digest(
         body,
-        [(post.channel, str(post.message_id)) for post in posts],
+        [(post.channel, str(post.message_id)) for post in sent_posts],
         sent_at=now,
     )
+    send_processing_reply(
+        client, digest_config.target_chat, sent_posts, reports
+    )
+    skipped = len(posts) - len(sent_posts)
+    if skipped > 0:
+        logger.info(
+            "send: %d item(s) left for the next send (max_messages=%d)",
+            skipped,
+            limit,
+        )
     logger.info(
         "send: sent %d items in %d message(s), digest id %d",
-        len(posts),
+        len(sent_posts),
         len(messages),
         digest_id,
     )
-    return SendResult(items=len(posts), messages=len(messages), digest_id=digest_id)
+    return SendResult(
+        items=len(sent_posts), messages=len(messages), digest_id=digest_id
+    )
