@@ -14,6 +14,7 @@ TOKEN_ENV_VAR = "TELEGRAM_BOT_TOKEN"
 TWITTER_TOKEN_ENV_VAR = "TWITTER_BEARER_TOKEN"
 DEFAULT_API_BASE = "https://api.telegram.org"
 DEFAULT_TWITTER_API_BASE = "https://api.x.com/2"
+DEFAULT_SCREENER_API_BASE = "https://www.screener.in"
 
 
 class ConfigError(RuntimeError):
@@ -35,6 +36,35 @@ class ScheduleConfig:
 @dataclass(frozen=True, slots=True)
 class StorageConfig:
     data_dir: Path = Path("data/store")
+
+
+@dataclass(frozen=True, slots=True)
+class StockDownloadConfig:
+    """Settings for the stock document downloader."""
+
+    enabled: bool = True
+    stocks_file: Path = Path("config/stocks.csv")
+    rules_file: Path = Path("config/announcement-rules.yaml")
+    data_dir: Path = Path("data/company")
+    status_log: Path = Path("logs/batch-job-status.log")
+    api_base: str = DEFAULT_SCREENER_API_BASE
+    lookback_days: int = 365
+    request_timeout_seconds: float = 30.0
+    max_retries: int = 3
+    retry_backoff_seconds: float = 1.0
+    requests_per_minute: int = 120
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutionConfig:
+    batch_size: int = 5
+    parallel_processing: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class DownloadSchedulerConfig:
+    run_on_startup: bool = True
+    interval_minutes: int = 60
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +138,9 @@ class AppConfig:
     digest: DigestConfig = DigestConfig()
     ocr: OcrConfig = OcrConfig()
     twitter: TwitterConfig = TwitterConfig()
+    stocks: StockDownloadConfig = StockDownloadConfig()
+    execution: ExecutionConfig = ExecutionConfig()
+    download_scheduler: DownloadSchedulerConfig = DownloadSchedulerConfig()
 
 
 def _load_quality(raw: Mapping[str, object]) -> QualityGateConfig:
@@ -230,7 +263,16 @@ def load_config(
     local_raw = ocr_raw.get("fallback_local", {})
     cloud_raw = ocr_raw.get("fallback_cloud", {})
     twitter_raw = raw.get("twitter", {})
+    stocks_raw = raw.get("stocks", {})
+    execution_raw = raw.get("execution", {})
+    scheduler_raw = raw.get("scheduler", {})
     ocr_defaults = OcrConfig()
+    batch_size = int(execution_raw.get("batch_size", 5))
+    if batch_size < 1:
+        raise ConfigError("execution.batch_size must be 1 or more.")
+    interval_minutes = int(scheduler_raw.get("interval_minutes", 60))
+    if interval_minutes < 1:
+        raise ConfigError("scheduler.interval_minutes must be 1 or more.")
 
     twitter_enabled = bool(twitter_raw.get("enabled", False))
     twitter_users = tuple(
@@ -296,5 +338,52 @@ def load_config(
             users=twitter_users,
             max_results=int(twitter_raw.get("max_results", 10)),
             bearer_token=twitter_token,
+        ),
+        stocks=StockDownloadConfig(
+            enabled=bool(stocks_raw.get("enabled", True)),
+            stocks_file=Path(
+                str(stocks_raw.get("file", "config/stocks.csv"))
+            ),
+            rules_file=Path(
+                str(
+                    stocks_raw.get(
+                        "rules_file", "config/announcement-rules.yaml"
+                    )
+                )
+            ),
+            data_dir=Path(
+                str(stocks_raw.get("data_dir", "data/company"))
+            ),
+            status_log=Path(
+                str(
+                    stocks_raw.get(
+                        "status_log", "logs/batch-job-status.log"
+                    )
+                )
+            ),
+            api_base=str(
+                stocks_raw.get("api_base", DEFAULT_SCREENER_API_BASE)
+            ).rstrip("/"),
+            lookback_days=int(stocks_raw.get("lookback_days", 365)),
+            request_timeout_seconds=float(
+                stocks_raw.get("request_timeout_seconds", 30.0)
+            ),
+            max_retries=int(stocks_raw.get("max_retries", 3)),
+            retry_backoff_seconds=float(
+                stocks_raw.get("retry_backoff_seconds", 1.0)
+            ),
+            requests_per_minute=int(
+                stocks_raw.get("requests_per_minute", 120)
+            ),
+        ),
+        execution=ExecutionConfig(
+            batch_size=batch_size,
+            parallel_processing=bool(
+                execution_raw.get("parallel_processing", True)
+            ),
+        ),
+        download_scheduler=DownloadSchedulerConfig(
+            run_on_startup=bool(scheduler_raw.get("run_on_startup", True)),
+            interval_minutes=interval_minutes,
         ),
     )

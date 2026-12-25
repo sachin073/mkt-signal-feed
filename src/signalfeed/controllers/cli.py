@@ -4,19 +4,33 @@ from __future__ import annotations
 
 import argparse
 import logging
+import signal
 import sys
-from collections.abc import Sequence
+import threading
+from collections.abc import Callable, Sequence
 
 from signalfeed import __version__
+from signalfeed.clients.screener import ScreenerClient, ScreenerError
 from signalfeed.clients.telegram import TelegramApiError, TelegramBotClient
 from signalfeed.clients.twitter import TwitterApiClient, TwitterApiError
-from signalfeed.config import ConfigError, DEFAULT_CONFIG_PATH, load_config
+from signalfeed.config import (
+    AppConfig,
+    ConfigError,
+    DEFAULT_CONFIG_PATH,
+    load_config,
+)
 from signalfeed.logs import setup_logging
 from signalfeed.persistence.store import Store
+from signalfeed.services.batch_download import run_download_cycle
 from signalfeed.services.deliver import select_unsent_posts, send_digest
 from signalfeed.services.digest import build_digest
+from signalfeed.services.download_scheduler import (
+    DownloadScheduler,
+    start_download_scheduler,
+)
 from signalfeed.services.ingest import poll_once
 from signalfeed.services.ocr import run_ocr
+from signalfeed.services.poll_scheduler import PollScheduler
 from signalfeed.sources.telegram import TelegramBotSource
 from signalfeed.sources.twitter import TwitterUserSource
 
@@ -72,8 +86,21 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Maximum digest messages (default: digest.max_messages).",
     )
+    download_parser = subparsers.add_parser(
+        "download",
+        help="Download stock announcements, presentations, concalls and shareholding files.",
+    )
+    download_parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Run one download cycle and exit instead of scheduling hourly.",
+    )
     subparsers.add_parser(
-        "run", help="Poll and send on a schedule. (not implemented yet)"
+        "run",
+        help=(
+            "Poll Telegram/X on a schedule and run stock downloads in "
+            "parallel."
+        ),
     )
     return parser
 
@@ -180,6 +207,110 @@ def _cmd_send(config_path: str, max_messages: int | None = None) -> int:
     return 0
 
 
+def _make_download_cycle(config: AppConfig) -> Callable[[], None]:
+    def run_cycle() -> None:
+        client = ScreenerClient(
+            config.stocks.api_base,
+            timeout=config.stocks.request_timeout_seconds,
+            max_retries=config.stocks.max_retries,
+            retry_backoff_seconds=config.stocks.retry_backoff_seconds,
+            requests_per_minute=config.stocks.requests_per_minute,
+        )
+        result = run_download_cycle(
+            config.stocks, config.execution, client=client
+        )
+        print(
+            f"download cycle: {result.stocks} stock(s) in "
+            f"{result.batches} batch(es), "
+            f"{result.failed_categories} failed category(ies)"
+        )
+
+    return run_cycle
+
+
+def _run_schedulers_until_stop(
+    schedulers: Sequence[DownloadScheduler | PollScheduler],
+) -> None:
+    stop = threading.Event()
+
+    def handle_stop(signum: int, frame: object) -> None:
+        logger.info("run: shutdown signal %s", signum)
+        stop.set()
+        for scheduler in schedulers:
+            scheduler.request_stop()
+
+    previous_handlers: dict[int, object] = {}
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            previous_handlers[sig] = signal.signal(sig, handle_stop)
+        except (ValueError, OSError):
+            pass
+    try:
+        while not stop.wait(0.5):
+            if not any(scheduler.is_running for scheduler in schedulers):
+                break
+    except KeyboardInterrupt:
+        stop.set()
+    finally:
+        for scheduler in schedulers:
+            scheduler.stop(timeout=10)
+        for sig, handler in previous_handlers.items():
+            try:
+                signal.signal(sig, handler)  # type: ignore[arg-type]
+            except (ValueError, OSError):
+                pass
+
+
+def _cmd_download(config_path: str, once: bool = False) -> int:
+    config = load_config(config_path)
+    if not config.stocks.enabled:
+        print("download: disabled in config")
+        return 0
+
+    run_cycle = _make_download_cycle(config)
+
+    if once:
+        try:
+            run_cycle()
+        except (OSError, ScreenerError, ConfigError) as exc:
+            logger.error("download: %s", exc)
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        return 0
+
+    scheduler = start_download_scheduler(
+        run_cycle,
+        interval_minutes=config.download_scheduler.interval_minutes,
+        run_on_startup=config.download_scheduler.run_on_startup,
+    )
+    _run_schedulers_until_stop([scheduler])
+    return 0
+
+
+def _cmd_run(config_path: str) -> int:
+    config = load_config(config_path)
+    poll_scheduler = PollScheduler(
+        lambda: _cmd_poll(config_path),
+        interval_seconds=config.schedule.poll_interval_seconds,
+    )
+    schedulers: list[DownloadScheduler | PollScheduler] = [poll_scheduler]
+    if config.stocks.enabled:
+        download_scheduler = start_download_scheduler(
+            _make_download_cycle(config),
+            interval_minutes=config.download_scheduler.interval_minutes,
+            run_on_startup=config.download_scheduler.run_on_startup,
+        )
+        schedulers.append(download_scheduler)
+    poll_scheduler.start()
+    logger.info(
+        "run: poll every %d s, download scheduler %s",
+        config.schedule.poll_interval_seconds,
+        "on" if config.stocks.enabled else "off",
+    )
+    _run_schedulers_until_stop(schedulers)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -194,7 +325,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_ocr(args.config, force=args.force)
         if args.command == "send":
             return _cmd_send(args.config, max_messages=args.max_messages)
-    except (ConfigError, TelegramApiError, TwitterApiError) as exc:
+        if args.command == "download":
+            return _cmd_download(args.config, once=args.once)
+        if args.command == "run":
+            return _cmd_run(args.config)
+    except (
+        ConfigError,
+        ScreenerError,
+        TelegramApiError,
+        TwitterApiError,
+    ) as exc:
         logger.error("%s", exc)
         print(f"error: {exc}", file=sys.stderr)
         return 1

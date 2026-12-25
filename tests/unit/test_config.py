@@ -44,6 +44,43 @@ class ConfigTest(unittest.TestCase):
             config = load_config(config_path, env_path=env_path, environ={})
         self.assertEqual(config.telegram.bot_token, "dotenv-token")
 
+    def test_loads_stock_download_settings(self) -> None:
+        sample = SAMPLE_CONFIG + """
+[stocks]
+file = "config/my-stocks.csv"
+rules_file = "config/my-rules.yaml"
+data_dir = "data/my-company"
+status_log = "logs/my-status.log"
+lookback_days = 90
+
+[execution]
+batch_size = 3
+parallel_processing = false
+
+[scheduler]
+run_on_startup = false
+interval_minutes = 30
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            config_path = Path(tmp) / "config.toml"
+            config_path.write_text(sample, encoding="utf-8")
+            config = load_config(
+                config_path,
+                env_path=Path(tmp) / ".env",
+                environ={"TELEGRAM_BOT_TOKEN": "test-token"},
+            )
+        self.assertEqual(
+            config.stocks.stocks_file, Path("config/my-stocks.csv")
+        )
+        self.assertEqual(
+            config.stocks.rules_file, Path("config/my-rules.yaml")
+        )
+        self.assertEqual(config.stocks.lookback_days, 90)
+        self.assertEqual(config.execution.batch_size, 3)
+        self.assertFalse(config.execution.parallel_processing)
+        self.assertFalse(config.download_scheduler.run_on_startup)
+        self.assertEqual(config.download_scheduler.interval_minutes, 30)
+
 
 if __name__ == "__main__":
     unittest.main()

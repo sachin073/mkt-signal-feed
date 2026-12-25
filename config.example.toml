@@ -10,7 +10,8 @@ api_base = "https://api.telegram.org"
 # Digest timing is configurable here. The `run` command will read it later.
 # How often a digest is sent, in minutes. 60 = hourly, 1440 = daily.
 digest_interval_minutes = 1440
-# How often `run` polls for new posts, in seconds.
+# How often `run` polls Telegram/X for new posts, in seconds.
+# `run` also starts the stock download scheduler in parallel.
 poll_interval_seconds = 60
 
 [storage]
@@ -77,6 +78,44 @@ model = ""
 api_key_env = "CLOUD_VLM_API_KEY"
 timeout_seconds = 120
 max_output_tokens = 1500
+
+[stocks]
+# Stock data downloader settings. The `download` command uses these values.
+# Turn the stock downloader on or off. The `download` command still works when off.
+enabled = true
+# Stock list file. CSV (column: stock) or Markdown bullets. Comments start with #.
+file = "config/stocks.csv"
+# Static announcement filter rules (YAML).
+rules_file = "config/announcement-rules.yaml"
+# Folder for downloaded company documents, relative to the project root.
+# Files go in data/company/<Stock_Name>/. The folder is created when needed.
+data_dir = "data/company"
+# Append-only batch job status log (JSON Lines).
+status_log = "logs/batch-job-status.log"
+# Screener base URL. Keep the default for real use; tests use a fake server.
+api_base = "https://www.screener.in"
+# Look back this many days for dated announcements. 0 means no date cut-off.
+lookback_days = 365
+# HTTP request timeout in seconds.
+request_timeout_seconds = 30
+# Bounded retries for short network or server errors.
+max_retries = 3
+# Wait between retries in seconds.
+retry_backoff_seconds = 1.0
+# Maximum Screener requests per minute across all workers.
+requests_per_minute = 120
+
+[execution]
+# Number of companies processed at the same time in one batch.
+batch_size = 5
+# Run companies in a batch in parallel. false runs them one by one.
+parallel_processing = true
+
+[scheduler]
+# Start the first collection when `download` starts.
+run_on_startup = true
+# Repeat the collection every N minutes.
+interval_minutes = 60
 
 [twitter]
 # Read recent posts from X (Twitter) users with the official X API v2.
