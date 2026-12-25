@@ -1,4 +1,4 @@
-"""Store downloaded company documents under data/company/<Stock_Name>/."""
+"""Store downloaded company documents under data/screener/company/<Stock_Name>/."""
 
 from __future__ import annotations
 

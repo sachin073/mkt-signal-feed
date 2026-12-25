@@ -7,7 +7,9 @@ import logging
 import signal
 import sys
 import threading
+import time
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 from signalfeed import __version__
 from signalfeed.clients.screener import ScreenerClient, ScreenerError
@@ -19,14 +21,24 @@ from signalfeed.config import (
     DEFAULT_CONFIG_PATH,
     load_config,
 )
+from rich import box
+from rich.console import Console
+from rich.panel import Panel
+
+from signalfeed.controllers.dashboard import Dashboard
 from signalfeed.logs import setup_logging
 from signalfeed.persistence.store import Store
 from signalfeed.services.batch_download import run_download_cycle
+from signalfeed.services.company_ocr import run_company_ocr
 from signalfeed.services.deliver import select_unsent_posts, send_digest
 from signalfeed.services.digest import build_digest
 from signalfeed.services.download_scheduler import (
     DownloadScheduler,
     start_download_scheduler,
+)
+from signalfeed.services.ignored_posts import (
+    apply_ignore_rule,
+    send_ignored_headers,
 )
 from signalfeed.services.ingest import poll_once
 from signalfeed.services.ocr import run_ocr
@@ -105,8 +117,23 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _cmd_poll(config_path: str) -> int:
-    config = load_config(config_path)
+def _pipeline_steps(config: AppConfig) -> tuple[tuple[str, bool], ...]:
+    ocr = config.ocr
+    return (
+        ("Docling", True),
+        ("Quality gate", ocr.quality.enabled),
+        ("Local VLM", ocr.fallback_local.enabled),
+        ("Google AI", ocr.fallback_google.enabled),
+        ("Cloud VLM", ocr.fallback_cloud.enabled),
+        ("Manual review", True),
+    )
+
+
+def _make_dashboard(config: AppConfig) -> Dashboard:
+    return Dashboard(pipeline=_pipeline_steps(config))
+
+
+def _poll_sources(config: AppConfig) -> tuple[int, int]:
     total_fetched = 0
     total_saved = 0
     with Store(config.storage.data_dir) as store:
@@ -117,10 +144,6 @@ def _cmd_poll(config_path: str) -> int:
         result = poll_once(source, store)
         total_fetched += result.fetched
         total_saved += result.saved
-        print(
-            f"poll [telegram]: fetched {result.fetched}, "
-            f"saved {result.saved} new"
-        )
         if config.twitter.enabled:
             twitter_client = TwitterApiClient(
                 config.twitter.bearer_token, config.twitter.api_base
@@ -134,18 +157,28 @@ def _cmd_poll(config_path: str) -> int:
             twitter_result = poll_once(twitter_source, store)
             total_fetched += twitter_result.fetched
             total_saved += twitter_result.saved
-            print(
-                f"poll [twitter]: fetched {twitter_result.fetched}, "
-                f"saved {twitter_result.saved} new"
-            )
-    print(
-        f"poll done: fetched {total_fetched}, saved {total_saved} new"
-    )
+    return total_fetched, total_saved
+
+
+def _cmd_poll(config_path: str) -> int:
+    config = load_config(config_path)
+    dashboard = _make_dashboard(config)
+    dashboard.telegram_status("polling")
+    fetched, saved = _poll_sources(config)
+    dashboard.telegram_polled(fetched, saved)
+    dashboard.print_once()
     return 0
 
 
-def _cmd_digest(config_path: str, max_messages: int | None = None) -> int:
-    config = load_config(config_path)
+def _apply_ignore(config: AppConfig):
+    with Store(config.storage.data_dir) as store:
+        return apply_ignore_rule(store, config.ignored)
+
+
+def _build_digest_text(
+    config: AppConfig, max_messages: int | None = None
+) -> tuple[str, int]:
+    _apply_ignore(config)
     with Store(config.storage.data_dir) as store:
         # Show every unsent post in the DB, no time window or item limit.
         posts = select_unsent_posts(store, config.digest, all_posts=True)
@@ -154,25 +187,53 @@ def _cmd_digest(config_path: str, max_messages: int | None = None) -> int:
     messages = build_digest(posts, max_messages=limit, reports=reports)
     if not messages:
         logger.info("digest: no unsent posts")
-        print("digest: no new posts")
-        return 0
+        return "", 0
     logger.info("digest: %d unsent post(s)", len(posts))
-    print("\n\n".join(message.text for message in messages))
+    return "\n\n".join(message.text for message in messages), len(messages)
+
+
+def _cmd_digest(config_path: str, max_messages: int | None = None) -> int:
+    config = load_config(config_path)
+    dashboard = _make_dashboard(config)
+    dashboard.digest_status("building")
+    text, count = _build_digest_text(config, max_messages=max_messages)
+    dashboard.digest_built(count, text)
+    ignored = _apply_ignore(config)
+    dashboard.ignored_updated(
+        ignored.moved, ignored.flagged, ignored.total_ignored
+    )
+    dashboard.print_once()
+    console = Console()
+    if not text:
+        console.print(Panel("digest: no new posts", box=box.ROUNDED))
+        return 0
+    console.print(
+        Panel(text, title="Digest report", box=box.ROUNDED, border_style="yellow")
+    )
     return 0
 
 
-def _cmd_ocr(config_path: str, force: bool = False) -> int:
-    # Fetch new posts first, so OCR can process posts that just arrived.
-    poll_rc = _cmd_poll(config_path)
-    if poll_rc != 0:
-        return poll_rc
-    config = load_config(config_path)
-    if not config.ocr.enabled:
-        print("ocr done: disabled in config")
-        return 0
+def _run_company_ocr(config: AppConfig, progress: object | None = None):
+    data_dir = Path(config.storage.data_dir)
+    return run_company_ocr(
+        config.stocks.data_dir,
+        report_dir=data_dir / "reports",
+        review_path=data_dir / "company_review_queue.jsonl",
+        page_workers=config.ocr.page_workers,
+        quality=config.ocr.quality,
+        fallback_local=config.ocr.fallback_local,
+        fallback_google=config.ocr.fallback_google,
+        fallback_cloud=config.ocr.fallback_cloud,
+        progress=progress,
+    )
+
+
+def _run_telegram_ocr(config: AppConfig, *, force: bool = False):
     with Store(config.storage.data_dir) as store:
-        client = TelegramBotClient(config.telegram.bot_token, config.telegram.api_base)
-        result = run_ocr(
+        client = TelegramBotClient(
+            config.telegram.bot_token, config.telegram.api_base
+        )
+        return run_ocr(
             store,
             client,
             config.ocr.media_dir,
@@ -180,35 +241,99 @@ def _cmd_ocr(config_path: str, force: bool = False) -> int:
             page_workers=config.ocr.page_workers,
             quality=config.ocr.quality,
             fallback_local=config.ocr.fallback_local,
+            fallback_google=config.ocr.fallback_google,
             fallback_cloud=config.ocr.fallback_cloud,
         )
+
+
+def _print_ocr_result(result, company_result=None) -> None:
     for line in result.lines:
         print(line)
     print(
         f"ocr done: processed {result.processed}, failed {result.failed}, "
         f"manual review pages {result.review}"
     )
+    if company_result is not None:
+        for line in company_result.lines:
+            print(line)
+        print(
+            f"company ocr done: processed {company_result.processed}, "
+            f"failed {company_result.failed}, manual review pages "
+            f"{company_result.review}, skipped {company_result.skipped}"
+        )
+
+
+def _cmd_ocr(config_path: str, force: bool = False) -> int:
+    # Fetch new posts first, so OCR can process posts that just arrived.
+    config = load_config(config_path)
+    dashboard = _make_dashboard(config)
+    dashboard.telegram_status("polling")
+    fetched, saved = _poll_sources(config)
+    dashboard.telegram_polled(fetched, saved)
+    if not config.ocr.enabled:
+        dashboard.ocr_disabled()
+        dashboard.print_once()
+        return 0
+    dashboard.ocr_status("running")
+    result = _run_telegram_ocr(config, force=force)
+    dashboard.telegram_ocr_finished(result)
+    ignored = _apply_ignore(config)
+    dashboard.ignored_updated(
+        ignored.moved, ignored.flagged, ignored.total_ignored
+    )
+    company_result = _run_company_ocr(config, progress=dashboard.progress)
+    dashboard.company_ocr_finished(company_result)
+    dashboard.print_once()
     return 1 if result.failed else 0
+
+
+def _send_ignored(config: AppConfig):
+    client = TelegramBotClient(
+        config.telegram.bot_token, config.telegram.api_base
+    )
+    return send_ignored_headers(client, config.ignored)
+
+
+def _send_now(config: AppConfig, max_messages: int | None = None):
+    _apply_ignore(config)
+    with Store(config.storage.data_dir) as store:
+        client = TelegramBotClient(
+            config.telegram.bot_token, config.telegram.api_base
+        )
+        return send_digest(
+            store, client, config.digest, max_messages=max_messages
+        )
 
 
 def _cmd_send(config_path: str, max_messages: int | None = None) -> int:
     config = load_config(config_path)
-    with Store(config.storage.data_dir) as store:
-        client = TelegramBotClient(config.telegram.bot_token, config.telegram.api_base)
-        result = send_digest(
-            store, client, config.digest, max_messages=max_messages
-        )
-    if result.items == 0:
-        print("send done: nothing new")
-    else:
-        print(
-            f"send done: sent {result.items} items in {result.messages} message(s)"
-        )
+    dashboard = _make_dashboard(config)
+    dashboard.send_status("sending")
+    try:
+        result = _send_now(config, max_messages=max_messages)
+    except ConfigError as exc:
+        dashboard.send_failed(str(exc))
+        dashboard.print_once()
+        return 1
+    dashboard.send_finished(result.items, result.messages)
+    ignored_result = _send_ignored(config)
+    ignored = _apply_ignore(config)
+    dashboard.ignored_updated(
+        ignored.moved,
+        ignored.flagged,
+        ignored.total_ignored,
+        ignored_result.items,
+    )
+    dashboard.print_once()
     return 0
 
 
-def _make_download_cycle(config: AppConfig) -> Callable[[], None]:
+def _make_download_cycle(
+    config: AppConfig, dashboard: Dashboard | None = None
+) -> Callable[[], None]:
     def run_cycle() -> None:
+        if dashboard is not None:
+            dashboard.download_started()
         client = ScreenerClient(
             config.stocks.api_base,
             timeout=config.stocks.request_timeout_seconds,
@@ -216,14 +341,39 @@ def _make_download_cycle(config: AppConfig) -> Callable[[], None]:
             retry_backoff_seconds=config.stocks.retry_backoff_seconds,
             requests_per_minute=config.stocks.requests_per_minute,
         )
-        result = run_download_cycle(
-            config.stocks, config.execution, client=client
-        )
-        print(
-            f"download cycle: {result.stocks} stock(s) in "
-            f"{result.batches} batch(es), "
-            f"{result.failed_categories} failed category(ies)"
-        )
+        try:
+            result = run_download_cycle(
+                config.stocks, config.execution, client=client
+            )
+        except (OSError, ScreenerError) as exc:
+            if dashboard is not None:
+                dashboard.download_failed(str(exc))
+            raise
+        if dashboard is not None:
+            dashboard.download_done(result)
+        else:
+            print(
+                f"download cycle: {result.stocks} stock(s) in "
+                f"{result.batches} batch(es), "
+                f"{result.failed_categories} failed category(ies)"
+            )
+        if config.ocr.enabled:
+            if dashboard is not None:
+                dashboard.ocr_status("running")
+            company_result = _run_company_ocr(
+                config,
+                progress=dashboard.progress if dashboard is not None else None,
+            )
+            if dashboard is not None:
+                dashboard.company_ocr_finished(company_result)
+            else:
+                for line in company_result.lines:
+                    print(line)
+                print(
+                    f"company ocr done: processed {company_result.processed}, "
+                    f"failed {company_result.failed}, manual review pages "
+                    f"{company_result.review}, skipped {company_result.skipped}"
+                )
 
     return run_cycle
 
@@ -267,36 +417,118 @@ def _cmd_download(config_path: str, once: bool = False) -> int:
         print("download: disabled in config")
         return 0
 
-    run_cycle = _make_download_cycle(config)
+    dashboard = _make_dashboard(config)
+    run_cycle = _make_download_cycle(config, dashboard)
 
     if once:
         try:
             run_cycle()
         except (OSError, ScreenerError, ConfigError) as exc:
             logger.error("download: %s", exc)
-            print(f"error: {exc}", file=sys.stderr)
+            dashboard.download_failed(str(exc))
+            dashboard.print_once()
             return 1
+        dashboard.print_once()
         return 0
 
+    dashboard.start()
     scheduler = start_download_scheduler(
         run_cycle,
         interval_minutes=config.download_scheduler.interval_minutes,
         run_on_startup=config.download_scheduler.run_on_startup,
     )
-    _run_schedulers_until_stop([scheduler])
+    try:
+        _run_schedulers_until_stop([scheduler])
+    finally:
+        dashboard.stop()
+        dashboard.print_once()
     return 0
+
+
+def _make_cycle_runner(
+    config_path: str, dashboard: Dashboard | None = None
+) -> Callable[[], None]:
+    """One run cycle: poll -> OCR -> digest print -> send.
+
+    Digest and send run at start and then every digest_interval_minutes.
+    When dashboard is given, every step updates its panel.
+    """
+    next_digest_at = 0.0
+
+    def run_cycle() -> None:
+        nonlocal next_digest_at
+        if dashboard is None:
+            if _cmd_poll(config_path) != 0:
+                return
+        else:
+            dashboard.telegram_status("polling")
+            config_now = load_config(config_path)
+            fetched, saved = _poll_sources(config_now)
+            dashboard.telegram_polled(fetched, saved)
+        config = load_config(config_path)
+        if not config.ocr.enabled:
+            if dashboard is not None:
+                dashboard.ocr_disabled()
+            else:
+                print("ocr done: disabled in config")
+        else:
+            if dashboard is not None:
+                dashboard.ocr_status("running telegram OCR")
+            result = _run_telegram_ocr(config)
+            if dashboard is not None:
+                dashboard.telegram_ocr_finished(result)
+            else:
+                _print_ocr_result(result)
+            ignored = _apply_ignore(config)
+            if dashboard is not None:
+                dashboard.ignored_updated(
+                    ignored.moved, ignored.flagged, ignored.total_ignored
+                )
+        now = time.monotonic()
+        if now < next_digest_at:
+            return
+        if dashboard is None:
+            _cmd_digest(config_path)
+            _cmd_send(config_path)
+        else:
+            try:
+                text, count = _build_digest_text(config)
+                dashboard.digest_built(count, text)
+            except Exception as exc:
+                logger.error("digest failed: %s", exc)
+                dashboard.digest_failed(str(exc))
+            dashboard.send_status("sending")
+            try:
+                result = _send_now(config)
+                ignored_sent = _send_ignored(config)
+                dashboard.send_finished(result.items, result.messages)
+                ignored = _apply_ignore(config)
+                dashboard.ignored_updated(
+                    ignored.moved,
+                    ignored.flagged,
+                    ignored.total_ignored,
+                    ignored_sent.items,
+                )
+            except Exception as exc:
+                logger.error("send failed: %s", exc)
+                dashboard.send_failed(str(exc))
+        next_digest_at = now + config.schedule.digest_interval_minutes * 60
+
+    return run_cycle
 
 
 def _cmd_run(config_path: str) -> int:
     config = load_config(config_path)
+    dashboard = _make_dashboard(config)
+    dashboard.start()
     poll_scheduler = PollScheduler(
-        lambda: _cmd_poll(config_path),
+        _make_cycle_runner(config_path, dashboard),
         interval_seconds=config.schedule.poll_interval_seconds,
     )
     schedulers: list[DownloadScheduler | PollScheduler] = [poll_scheduler]
     if config.stocks.enabled:
         download_scheduler = start_download_scheduler(
-            _make_download_cycle(config),
+            _make_download_cycle(config, dashboard),
             interval_minutes=config.download_scheduler.interval_minutes,
             run_on_startup=config.download_scheduler.run_on_startup,
         )
@@ -307,7 +539,11 @@ def _cmd_run(config_path: str) -> int:
         config.schedule.poll_interval_seconds,
         "on" if config.stocks.enabled else "off",
     )
-    _run_schedulers_until_stop(schedulers)
+    try:
+        _run_schedulers_until_stop(schedulers)
+    finally:
+        dashboard.stop()
+        dashboard.print_once()
     return 0
 
 

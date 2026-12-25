@@ -45,7 +45,7 @@ class StockDownloadConfig:
     enabled: bool = True
     stocks_file: Path = Path("config/stocks.csv")
     rules_file: Path = Path("config/announcement-rules.yaml")
-    data_dir: Path = Path("data/company")
+    data_dir: Path = Path("data/screener/company")
     status_log: Path = Path("logs/batch-job-status.log")
     api_base: str = DEFAULT_SCREENER_API_BASE
     lookback_days: int = 365
@@ -73,6 +73,17 @@ class DigestConfig:
     max_items: int = 10
     window_hours: int = 24
     max_messages: int = 10
+
+
+@dataclass(frozen=True, slots=True)
+class IgnoredConfig:
+    """Settings for short Telegram posts that are kept out of the digest."""
+
+    enabled: bool = True
+    min_lines: int = 50
+    data_dir: Path = Path("data/ignored")
+    keywords: tuple[str, ...] = ("recommend", "trade setup", "btst")
+    target_chat: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,13 +117,18 @@ class FallbackConfig:
 @dataclass(frozen=True, slots=True)
 class OcrConfig:
     enabled: bool = True
-    media_dir: Path = Path("data/media")
+    media_dir: Path = Path("data/telegram/media")
     page_workers: int = 2
     quality: QualityGateConfig = QualityGateConfig()
     fallback_local: FallbackConfig = FallbackConfig(
         base_url="http://127.0.0.1:11434/v1",
         model="granite3.2-vision",
         api_key_env="LOCAL_VLM_API_KEY",
+    )
+    fallback_google: FallbackConfig = FallbackConfig(
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        model="gemini-2.5-flash",
+        api_key_env="GOOGLE_AI_API_KEY",
     )
     fallback_cloud: FallbackConfig = FallbackConfig(
         base_url="https://api.openai.com/v1",
@@ -141,6 +157,7 @@ class AppConfig:
     stocks: StockDownloadConfig = StockDownloadConfig()
     execution: ExecutionConfig = ExecutionConfig()
     download_scheduler: DownloadSchedulerConfig = DownloadSchedulerConfig()
+    ignored: IgnoredConfig = IgnoredConfig()
 
 
 def _load_quality(raw: Mapping[str, object]) -> QualityGateConfig:
@@ -261,12 +278,21 @@ def load_config(
     ocr_raw = raw.get("ocr", {})
     quality_raw = ocr_raw.get("quality", {})
     local_raw = ocr_raw.get("fallback_local", {})
+    google_raw = ocr_raw.get("fallback_google", {})
     cloud_raw = ocr_raw.get("fallback_cloud", {})
     twitter_raw = raw.get("twitter", {})
     stocks_raw = raw.get("stocks", {})
     execution_raw = raw.get("execution", {})
     scheduler_raw = raw.get("scheduler", {})
+    ignored_raw = raw.get("ignored", {})
     ocr_defaults = OcrConfig()
+    ignored_keywords = tuple(
+        str(keyword).strip()
+        for keyword in ignored_raw.get(
+            "keywords", list(IgnoredConfig().keywords)
+        )
+        if str(keyword).strip()
+    )
     batch_size = int(execution_raw.get("batch_size", 5))
     if batch_size < 1:
         raise ConfigError("execution.batch_size must be 1 or more.")
@@ -312,7 +338,9 @@ def load_config(
         ),
         ocr=OcrConfig(
             enabled=bool(ocr_raw.get("enabled", True)),
-            media_dir=Path(ocr_raw.get("media_dir", "data/media")),
+            media_dir=Path(
+                ocr_raw.get("media_dir", "data/telegram/media")
+            ),
             page_workers=int(ocr_raw.get("page_workers", 2)),
             quality=_load_quality(quality_raw),
             fallback_local=_load_fallback(
@@ -321,6 +349,13 @@ def load_config(
                 env_vars,
                 section="fallback_local",
                 key_required=False,
+            ),
+            fallback_google=_load_fallback(
+                google_raw,
+                ocr_defaults.fallback_google,
+                env_vars,
+                section="fallback_google",
+                key_required=True,
             ),
             fallback_cloud=_load_fallback(
                 cloud_raw,
@@ -352,7 +387,7 @@ def load_config(
                 )
             ),
             data_dir=Path(
-                str(stocks_raw.get("data_dir", "data/company"))
+                str(stocks_raw.get("data_dir", "data/screener/company"))
             ),
             status_log=Path(
                 str(
@@ -385,5 +420,16 @@ def load_config(
         download_scheduler=DownloadSchedulerConfig(
             run_on_startup=bool(scheduler_raw.get("run_on_startup", True)),
             interval_minutes=interval_minutes,
+        ),
+        ignored=IgnoredConfig(
+            enabled=bool(ignored_raw.get("enabled", True)),
+            min_lines=int(
+                ignored_raw.get("min_lines", IgnoredConfig().min_lines)
+            ),
+            data_dir=Path(
+                str(ignored_raw.get("data_dir", "data/ignored"))
+            ),
+            keywords=ignored_keywords,
+            target_chat=str(ignored_raw.get("target_chat", "")).strip(),
         ),
     )

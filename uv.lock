@@ -2535,6 +2535,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "docling", extra = ["rapidocr"] },
+    { name = "rich" },
 ]
 
 [package.dev-dependencies]
@@ -2543,7 +2544,10 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "docling", extras = ["rapidocr"], specifier = ">=2.159.1" }]
+requires-dist = [
+    { name = "docling", extras = ["rapidocr"], specifier = ">=2.159.1" },
+    { name = "rich", specifier = ">=13.0" },
+]
 
 [package.metadata.requires-dev]
 dev = [{ name = "reportlab", specifier = ">=4.0" }]

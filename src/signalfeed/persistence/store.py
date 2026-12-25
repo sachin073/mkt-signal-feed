@@ -217,6 +217,8 @@ class Store:
             "ocr_note": post.ocr_note,
             "ocr_report": "",
             "source": post.source,
+            "ignored": post.ignored,
+            "ignored_file": post.ignored_file,
         }
 
     def _to_post(self, record: dict[str, object]) -> RawPost:
@@ -233,6 +235,8 @@ class Store:
             ocr_text=self._read_ocr_file(record.get("ocr_file")),
             ocr_note=str(record.get("ocr_note", "")),
             source=str(record.get("source", "telegram")),
+            ignored=bool(record.get("ignored", False)),
+            ignored_file=str(record.get("ignored_file", "")),
         )
 
     def save_raw_posts(self, posts: Iterable[RawPost]) -> int:
@@ -383,6 +387,49 @@ class Store:
                 json.dumps(record, ensure_ascii=False) + "\n" for record in records
             )
             _write_atomic(self._posts_path, body)
+
+    def ignore_post(
+        self, channel: str, message_id: int, target_dir: Path
+    ) -> Path | None:
+        """Move the OCR Markdown of a post to target_dir and mark it ignored.
+
+        Returns the new path of the file, or None when there was no file.
+        """
+        records = self._read_jsonl(self._posts_path)
+        changed = False
+        moved: Path | None = None
+        target_dir.mkdir(parents=True, exist_ok=True)
+        safe_channel = "".join(
+            ch if ch.isalnum() or ch in "_-" else "_" for ch in channel
+        ).strip("_") or "channel"
+        for record in records:
+            if (
+                str(record.get("channel", "")) != channel
+                or int(str(record.get("message_id", 0))) != message_id
+            ):
+                continue
+            ocr_file = str(record.get("ocr_file", ""))
+            if ocr_file:
+                source = self.data_dir / ocr_file
+                if source.is_file():
+                    target = target_dir / source.name
+                    if target.exists():
+                        target = target_dir / (
+                            f"{source.stem}__{safe_channel}_{message_id}"
+                            f"{source.suffix}"
+                        )
+                    os.replace(source, target)
+                    moved = target
+                    record["ignored_file"] = str(target)
+            record["ignored"] = True
+            record["ocr_file"] = ""
+            changed = True
+        if changed:
+            body = "".join(
+                json.dumps(record, ensure_ascii=False) + "\n" for record in records
+            )
+            _write_atomic(self._posts_path, body)
+        return moved
 
     def count_raw_posts(self) -> int:
         return len(self._read_jsonl(self._posts_path))

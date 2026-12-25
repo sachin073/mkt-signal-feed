@@ -1,4 +1,4 @@
-"""Vision fallbacks for weak pages: level 1 local VLM, level 2 cloud VLM."""
+"""Vision fallbacks for weak pages: local VLM, Google AI, cloud VLM."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from signalfeed.config import FallbackConfig
 from signalfeed.guardrail import SecretLeakError, prepare_llm_text
 
 LOCAL_METHOD = "local_vlm"
+GOOGLE_METHOD = "google_ai"
 CLOUD_METHOD = "cloud_vlm"
 MAX_CONTEXT_CHARS = 6000
 FALLBACK_PROMPT = """You are extracting financial information from a presentation slide.

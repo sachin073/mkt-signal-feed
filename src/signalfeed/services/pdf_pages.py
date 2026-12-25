@@ -83,6 +83,17 @@ class PageResult:
         )
 
 
+def count_pdf_pages(pdf_path: Path) -> int:
+    """Return the number of pages in a PDF file."""
+    import pypdfium2 as pdfium
+
+    source = pdfium.PdfDocument(str(pdf_path))
+    try:
+        return len(source)
+    finally:
+        source.close()
+
+
 def split_pdf_to_pages(pdf_path: Path, pages_dir: Path) -> list[Path]:
     """Write each PDF page as its own PDF file. Return paths in page order."""
     import pypdfium2 as pdfium

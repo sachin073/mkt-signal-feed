@@ -30,12 +30,25 @@ window_hours = 24
 # the next send. Override per run with `send --max-messages N`.
 max_messages = 10
 
+[ignored]
+# Telegram posts whose OCR Markdown has fewer non-empty lines than min_lines
+# are kept out of the digest. The Markdown moves to data_dir.
+enabled = true
+min_lines = 50
+# Folder for moved Markdown files and the header index.
+data_dir = "data/ignored"
+# A file with one of these words is marked for review.
+keywords = ["recommend", "trade setup", "btst"]
+# Separate channel for headers of ignored files that match a keyword.
+# Leave empty to keep them local only.
+target_chat = ""
+
 [ocr]
 # Extract text from PDF and image posts with Docling + RapidOCR.
 # Run `ocr` after `poll`. The `send` digest uses the text when a post has no caption.
 enabled = true
 # Files downloaded from Telegram are saved here, relative to the project root.
-media_dir = "data/media"
+media_dir = "data/telegram/media"
 # Number of page threads for OCR. Each thread loads its own Docling model copy.
 page_workers = 2
 
@@ -59,7 +72,7 @@ low_chars_for_visual = 50
 blank_dark_pixel_ratio = 0.002
 
 [ocr.fallback_local]
-# Level 1: local VLM (for example Granite Vision through Ollama).
+# First step: local VLM (for example Granite Vision through Ollama).
 # Uses an OpenAI-compatible /chat/completions endpoint with an image input.
 # Optional API key: put LOCAL_VLM_API_KEY in .env (not needed for Ollama).
 enabled = false
@@ -68,8 +81,18 @@ model = "granite3.2-vision"
 timeout_seconds = 120
 max_output_tokens = 1500
 
+[ocr.fallback_google]
+# Middle step: Google AI (Gemini) through its OpenAI-compatible endpoint.
+# Needs the API key in .env. The key name comes from api_key_env.
+enabled = false
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+model = "gemini-2.5-flash"
+api_key_env = "GOOGLE_AI_API_KEY"
+timeout_seconds = 120
+max_output_tokens = 1500
+
 [ocr.fallback_cloud]
-# Level 2: frontier cloud VLM (any OpenAI-compatible endpoint).
+# Last step: frontier cloud VLM (any OpenAI-compatible endpoint).
 # Needs the API key in .env. The key name comes from api_key_env.
 # If no fallback resolves a page, the page goes to data/store/review_queue.jsonl.
 enabled = false
@@ -88,8 +111,8 @@ file = "config/stocks.csv"
 # Static announcement filter rules (YAML).
 rules_file = "config/announcement-rules.yaml"
 # Folder for downloaded company documents, relative to the project root.
-# Files go in data/company/<Stock_Name>/. The folder is created when needed.
-data_dir = "data/company"
+# Files go in data/screener/company/<Stock_Name>/. The folder is created when needed.
+data_dir = "data/screener/company"
 # Append-only batch job status log (JSON Lines).
 status_log = "logs/batch-job-status.log"
 # Screener base URL. Keep the default for real use; tests use a fake server.

@@ -1,7 +1,7 @@
 """Download PDF and image posts and extract their text with Docling + RapidOCR.
 
 Each page goes through a quality gate (OpenCV + rules, no LLM). Pages that
-fail the gate go to level 1 (local VLM) and then level 2 (cloud VLM) when
+fail the gate go to the local VLM, then Google AI, then the cloud VLM when
 configured. Unresolved pages go to the manual review queue.
 """
 
@@ -11,7 +11,8 @@ import logging
 import os
 import threading
 import warnings
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from signalfeed.models import RawPost
 from signalfeed.persistence.store import Store
 from signalfeed.services.fallback import (
     CLOUD_METHOD,
+    GOOGLE_METHOD,
     LOCAL_METHOD,
     VisionFallback,
 )
@@ -97,10 +99,14 @@ class OcrResult:
 
 
 @dataclass(frozen=True, slots=True)
-class _PageContext:
+class PageContext:
     quality: QualityGateConfig
     local: VisionFallback | None
-    cloud: VisionFallback | None
+    google: VisionFallback | None = None
+    cloud: VisionFallback | None = None
+
+
+_PageContext = PageContext
 
 
 def _first_line(text: str) -> str:
@@ -295,7 +301,7 @@ def _process_page(
     elif gate_blocks:
         review_reasons.extend(docling_gate.triggered_rules)
         resolved = False
-        for fallback in (context.local, context.cloud):
+        for fallback in (context.local, context.google, context.cloud):
             if fallback is None:
                 continue
             if image is None:
@@ -370,23 +376,34 @@ def _process_page(
     )
 
 
-def _process_pages(
-    page_paths: list[Path], page_workers: int, context: _PageContext
+def process_pages(
+    page_paths: list[Path],
+    page_workers: int,
+    context: PageContext,
+    on_page_done: Callable[[], None] | None = None,
 ) -> list[PageResult]:
     tasks = list(enumerate(page_paths, start=1))
     if not tasks:
         return []
     workers = max(1, min(page_workers, len(tasks)))
     if workers == 1:
-        return [
-            _process_page(number, path, context) for number, path in tasks
-        ]
+        results: list[PageResult] = []
+        for number, path in tasks:
+            results.append(_process_page(number, path, context))
+            if on_page_done is not None:
+                on_page_done()
+        return results
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        return list(
-            pool.map(
-                lambda item: _process_page(item[0], item[1], context), tasks
-            )
-        )
+        futures = {
+            pool.submit(_process_page, number, path, context): index
+            for index, (number, path) in enumerate(tasks)
+        }
+        ordered: list[PageResult | None] = [None] * len(tasks)
+        for future in as_completed(futures):
+            ordered[futures[future]] = future.result()
+            if on_page_done is not None:
+                on_page_done()
+    return [page for page in ordered if page is not None]
 
 
 def run_ocr(
@@ -399,13 +416,14 @@ def run_ocr(
     page_workers: int = 2,
     quality: QualityGateConfig | None = None,
     fallback_local: FallbackConfig | None = None,
+    fallback_google: FallbackConfig | None = None,
     fallback_cloud: FallbackConfig | None = None,
 ) -> OcrResult:
     """Download media posts and extract their text.
 
     PDFs are split into page PDFs. Pages run in parallel. Every page goes
-    through the quality gate. Pages flagged by the gate try the local VLM
-    (level 1), then the cloud VLM (level 2), when enabled. Pages that stay
+    through the quality gate. Pages flagged by the gate try the local VLM,
+    then Google AI, then the cloud VLM, when enabled. Pages that stay
     unresolved go to the manual review queue. By default, only posts with no
     OCR text are processed. With force=True, every media post is processed.
     """
@@ -415,12 +433,19 @@ def run_ocr(
         if fallback_local and fallback_local.enabled
         else None
     )
+    google = (
+        VisionFallback(GOOGLE_METHOD, fallback_google)
+        if fallback_google and fallback_google.enabled
+        else None
+    )
     cloud = (
         VisionFallback(CLOUD_METHOD, fallback_cloud)
         if fallback_cloud and fallback_cloud.enabled
         else None
     )
-    context = _PageContext(quality=quality, local=local, cloud=cloud)
+    context = PageContext(
+        quality=quality, local=local, google=google, cloud=cloud
+    )
     media_dir.mkdir(parents=True, exist_ok=True)
     posts = store.posts_with_media() if force else store.posts_missing_ocr()
     if limit is not None:
@@ -434,7 +459,8 @@ def run_ocr(
         label = f"{post.channel} {post.message_id}"
         try:
             file_path = client.get_file(post.file_id)  # type: ignore[attr-defined]
-            dest = media_dir / (
+            media_type = _safe_channel(post.media_kind or "other")
+            dest = media_dir / media_type / (
                 f"{_safe_channel(post.channel)}_{post.message_id}"
                 f"{_suffix(post, file_path)}"
             )
@@ -442,7 +468,7 @@ def run_ocr(
             client.download_file(file_path, dest)  # type: ignore[attr-defined]
             logger.info("ocr: (%s) extracting text", label)
             page_paths = _page_paths(dest, media_dir, post)
-            results = _process_pages(page_paths, page_workers, context)
+            results = process_pages(page_paths, page_workers, context)
             report = build_report(
                 label, post.file_name or dest.name, results
             )

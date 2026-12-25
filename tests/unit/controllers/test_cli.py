@@ -8,7 +8,8 @@ from signalfeed.config import (
     StorageConfig,
     TelegramConfig,
 )
-from signalfeed.controllers.cli import _cmd_ocr, _cmd_run
+from signalfeed.controllers.cli import _cmd_ocr, _cmd_run, _make_cycle_runner
+from signalfeed.services.company_ocr import CompanyOcrResult
 from signalfeed.services.ocr import OcrResult
 
 
@@ -22,29 +23,74 @@ class OcrCommandTest(unittest.TestCase):
             ocr=OcrConfig(enabled=True),
         )
 
+        def fake_poll(config: object) -> tuple[int, int]:
+            calls.append("poll")
+            return 0, 0
+
+        def fake_ocr(*args: object, **kwargs: object) -> OcrResult:
+            calls.append("ocr")
+            return OcrResult(processed=0, failed=0, lines=())
+
+        def fake_company_ocr(*args: object, **kwargs: object) -> CompanyOcrResult:
+            return CompanyOcrResult(processed=0, failed=0, skipped=0, review=0)
+
+        with mock.patch(
+            "signalfeed.controllers.cli.load_config", return_value=config
+        ), mock.patch(
+            "signalfeed.controllers.cli._poll_sources", side_effect=fake_poll
+        ), mock.patch(
+            "signalfeed.controllers.cli.Store"
+        ), mock.patch(
+            "signalfeed.controllers.cli.run_ocr", side_effect=fake_ocr
+        ), mock.patch(
+            "signalfeed.controllers.cli.run_company_ocr",
+            side_effect=fake_company_ocr,
+        ):
+            rc = _cmd_ocr("config.toml")
+
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, ["poll", "ocr"])
+
+    def test_run_cycle_does_poll_ocr_digest_and_send(self) -> None:
+        config = AppConfig(
+            telegram=TelegramConfig(bot_token="test-token"),
+            schedule=ScheduleConfig(),
+            storage=StorageConfig(),
+            ocr=OcrConfig(enabled=True),
+        )
+        calls: list[str] = []
+        ocr_result = OcrResult(processed=0, failed=0, lines=())
+
         def fake_poll(config_path: str) -> int:
             calls.append("poll")
             return 0
 
         def fake_ocr(*args: object, **kwargs: object) -> OcrResult:
             calls.append("ocr")
-            return OcrResult(processed=0, failed=0, lines=())
+            return ocr_result
 
+        def fake_digest(*args: object, **kwargs: object) -> int:
+            calls.append("digest")
+            return 0
+
+        def fake_send(*args: object, **kwargs: object) -> int:
+            calls.append("send")
+            return 0
+
+        cycle = _make_cycle_runner("config.toml")
         with mock.patch(
             "signalfeed.controllers.cli.load_config", return_value=config
         ), mock.patch(
             "signalfeed.controllers.cli._cmd_poll", side_effect=fake_poll
         ), mock.patch(
-            "signalfeed.controllers.cli.TelegramBotClient"
+            "signalfeed.controllers.cli._run_telegram_ocr", side_effect=fake_ocr
         ), mock.patch(
-            "signalfeed.controllers.cli.Store"
+            "signalfeed.controllers.cli._cmd_digest", side_effect=fake_digest
         ), mock.patch(
-            "signalfeed.controllers.cli.run_ocr", side_effect=fake_ocr
+            "signalfeed.controllers.cli._cmd_send", side_effect=fake_send
         ):
-            rc = _cmd_ocr("config.toml")
-
-        self.assertEqual(rc, 0)
-        self.assertEqual(calls, ["poll", "ocr"])
+            cycle()
+        self.assertEqual(calls, ["poll", "ocr", "digest", "send"])
 
     def test_run_command_starts_poll_and_download_schedulers(self) -> None:
         config = AppConfig(
