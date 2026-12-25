@@ -27,7 +27,7 @@ Run the steps in this order: `poll`, then `ocr`, then `send`. `digest` is for lo
    - The file name is `<channel>_<message_id><ext>`. The extension comes from `file_name` or `file_path`; photos default to `.jpg`.
 4. For a PDF, the file is first split into one PDF per page under `[ocr] media_dir/pages/<channel>_<message_id>/page_NNN.pdf`. Image posts are one page.
 5. Docling extracts the text from each page (`extract_document_text`):
-   - Pages run in parallel with `[ocr] page_workers` threads (default 2).
+   - Pages run in parallel with `[ocr] page_workers` threads (default 4). For company OCR all pages of all pending files share one pool, so files do not wait for each other.
    - `DocumentConverter` with a PDF pipeline. Layout and table models use the GPU when PyTorch sees one (`AcceleratorDevice.AUTO`), and fall back to CPU when not.
    - RapidOCR on onnxruntime reads text from images and scanned PDF pages.
    - The converter is built once per worker thread. Models load on first use. The first run downloads the models (about 0.5 GB or more) to the user cache. Later runs use the cache.

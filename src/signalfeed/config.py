@@ -118,7 +118,7 @@ class FallbackConfig:
 class OcrConfig:
     enabled: bool = True
     media_dir: Path = Path("data/telegram/media")
-    page_workers: int = 2
+    page_workers: int = 4
     quality: QualityGateConfig = QualityGateConfig()
     fallback_local: FallbackConfig = FallbackConfig(
         base_url="http://127.0.0.1:11434/v1",
@@ -285,6 +285,9 @@ def load_config(
     execution_raw = raw.get("execution", {})
     scheduler_raw = raw.get("scheduler", {})
     ignored_raw = raw.get("ignored", {})
+    page_workers = int(ocr_raw.get("page_workers", 4))
+    if page_workers < 1:
+        raise ConfigError("ocr.page_workers must be 1 or more.")
     ocr_defaults = OcrConfig()
     ignored_keywords = tuple(
         str(keyword).strip()
@@ -341,7 +344,7 @@ def load_config(
             media_dir=Path(
                 ocr_raw.get("media_dir", "data/telegram/media")
             ),
-            page_workers=int(ocr_raw.get("page_workers", 2)),
+            page_workers=page_workers,
             quality=_load_quality(quality_raw),
             fallback_local=_load_fallback(
                 local_raw,

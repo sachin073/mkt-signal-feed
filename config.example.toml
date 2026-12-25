@@ -49,8 +49,10 @@ target_chat = ""
 enabled = true
 # Files downloaded from Telegram are saved here, relative to the project root.
 media_dir = "data/telegram/media"
-# Number of page threads for OCR. Each thread loads its own Docling model copy.
-page_workers = 2
+# Number of page threads for OCR. Pages of all files run at the same time.
+# Each thread loads its own Docling model copy. On 8 CPU / 32 GB RAM try 4,
+# then 6 or 8. More workers use more RAM and share the GPU.
+page_workers = 4
 
 [ocr.quality]
 # Zero-LLM quality gate after every extraction step. OpenCV + rules only.

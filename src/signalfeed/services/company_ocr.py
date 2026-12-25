@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,12 +20,12 @@ from signalfeed.services.fallback import (
 from signalfeed.services.ocr import (
     MAX_PRINTED_CHARS,
     PageContext,
-    process_pages,
+    process_page,
 )
 from signalfeed.services.pdf_pages import (
     PAGE_MANUAL_REVIEW,
+    PageResult,
     build_report,
-    count_pdf_pages,
     split_pdf_to_pages,
 )
 
@@ -135,33 +135,16 @@ def _write_review_items(
     review_path.write_text(body, encoding="utf-8")
 
 
-def _document_page_count(path: Path) -> int:
-    if path.suffix.lower() != ".pdf":
-        return 1
-    return count_pdf_pages(path)
-
-
-def _ocr_document(
+def _finish_document(
     stock: str,
     path: Path,
-    context: PageContext,
-    page_workers: int,
+    results: list[PageResult],
     report_dir: Path,
-    review_path: Path,
-    on_page_done: Callable[[], None] | None = None,
 ) -> tuple[str, list[dict[str, object]]]:
     stock_dir = path.parent
     ocr_dir = stock_dir / "ocr"
     stem = sanitize_file_part(path.stem)
     safe_stock = sanitize_stock_name(stock)
-    if path.suffix.lower() == ".pdf":
-        pages_dir = ocr_dir / "pages" / stem
-        page_paths = split_pdf_to_pages(path, pages_dir)
-    else:
-        page_paths = [path]
-    results = process_pages(
-        page_paths, page_workers, context, on_page_done=on_page_done
-    )
     report = build_report(f"{stock} {path.name}", path.name, results)
     report_dir.mkdir(parents=True, exist_ok=True)
     (report_dir / f"company_{safe_stock}_{stem}.md").write_text(
@@ -199,7 +182,7 @@ def run_company_ocr(
     *,
     report_dir: Path,
     review_path: Path,
-    page_workers: int = 2,
+    page_workers: int = 4,
     quality: QualityGateConfig | None = None,
     fallback_local: FallbackConfig | None = None,
     fallback_google: FallbackConfig | None = None,
@@ -226,63 +209,91 @@ def run_company_ocr(
             skipped += 1
             continue
         pending.append((stock, path))
-    page_counts: list[int] = []
+    # Split every pending file first, so all pages can share one worker pool.
+    plans: list[tuple[str, Path, list[Path]]] = []
+    split_failures: list[tuple[str, Path, str]] = []
     for stock, path in pending:
         try:
-            page_counts.append(max(1, _document_page_count(path)))
-        except Exception:
-            page_counts.append(1)
-    total_pages = sum(page_counts)
+            if path.suffix.lower() == ".pdf":
+                pages_dir = (
+                    path.parent
+                    / "ocr"
+                    / "pages"
+                    / sanitize_file_part(path.stem)
+                )
+                page_paths = split_pdf_to_pages(path, pages_dir)
+            else:
+                page_paths = [path]
+        except Exception as exc:
+            split_failures.append((stock, path, str(exc)))
+            continue
+        plans.append((stock, path, page_paths))
+    total_pages = sum(len(page_paths) for _, _, page_paths in plans)
     if progress is not None:
         progress.start(len(pending), total_pages)  # type: ignore[attr-defined]
+    workers = max(1, page_workers)
     try:
-        for (stock, path), total_file_pages in zip(pending, page_counts):
-            label = f"{stock} {path.name}"
-            if progress is not None:
-                progress.file_started(label)  # type: ignore[attr-defined]
-            done_pages = 0
-
-            def on_page_done() -> None:
-                nonlocal done_pages
-                done_pages += 1
-                if progress is not None:
-                    progress.page_done()  # type: ignore[attr-defined]
-
-            try:
-                first, review_items = _ocr_document(
-                    stock,
-                    path,
-                    context,
-                    page_workers,
-                    report_dir,
-                    review_path,
-                    on_page_done=on_page_done,
-                )
-            except Exception as exc:  # Keep going when one file fails.
+        with ThreadPoolExecutor(
+            max_workers=workers, thread_name_prefix="ocr-page"
+        ) as pool:
+            submitted: list[
+                tuple[str, Path, list[Path], list[object]]
+            ] = []
+            for stock, path, page_paths in plans:
+                futures = [
+                    pool.submit(process_page, number, page_path, context)
+                    for number, page_path in enumerate(page_paths, start=1)
+                ]
+                submitted.append((stock, path, page_paths, futures))
+            for stock, path, reason in split_failures:
+                label = f"{stock} {path.name}"
                 failed += 1
-                logger.error("company ocr: (%s) failed: %s", label, exc)
-                lines.append(f"{label}: OCR failed: {exc}")
-                continue
-            finally:
+                logger.error("company ocr: (%s) failed: %s", label, reason)
+                lines.append(f"{label}: OCR failed: {reason}")
                 if progress is not None:
-                    progress.pages_done(  # type: ignore[attr-defined]
-                        total_file_pages - done_pages
-                    )
                     progress.file_done()  # type: ignore[attr-defined]
-            _write_review_items(review_path, stock, path.name, review_items)
-            review_total += len(review_items)
-            if not first:
-                failed += 1
-                logger.warning("company ocr: (%s) no text found", label)
-                lines.append(f"{label}: OCR failed: no text found")
-                continue
-            processed += 1
-            logger.info(
-                "company ocr: (%s) done, %d manual review page(s)",
-                label,
-                len(review_items),
-            )
-            lines.append(f"{label}: {first}")
+            for stock, path, page_paths, futures in submitted:
+                label = f"{stock} {path.name}"
+                if progress is not None:
+                    progress.file_started(label)  # type: ignore[attr-defined]
+                done_pages = 0
+                try:
+                    results: list[PageResult] = []
+                    for future in futures:
+                        results.append(future.result())  # type: ignore[arg-type]
+                        done_pages += 1
+                        if progress is not None:
+                            progress.page_done()  # type: ignore[attr-defined]
+                    first, review_items = _finish_document(
+                        stock, path, results, report_dir
+                    )
+                except Exception as exc:  # Keep going when one file fails.
+                    failed += 1
+                    logger.error("company ocr: (%s) failed: %s", label, exc)
+                    lines.append(f"{label}: OCR failed: {exc}")
+                    continue
+                finally:
+                    if progress is not None:
+                        progress.pages_done(  # type: ignore[attr-defined]
+                            len(page_paths) - done_pages
+                        )
+                        progress.file_done()  # type: ignore[attr-defined]
+                _write_review_items(
+                    review_path, stock, path.name, review_items
+                )
+                review_total += len(review_items)
+                if not first:
+                    failed += 1
+                    logger.warning("company ocr: (%s) no text found", label)
+                    lines.append(f"{label}: OCR failed: no text found")
+                    continue
+                processed += 1
+                logger.info(
+                    "company ocr: (%s) done, %d manual review page(s)",
+                    label,
+                    len(review_items),
+                )
+                lines.append(f"{label}: {first}")
     finally:
         if progress is not None:
             progress.stop()  # type: ignore[attr-defined]

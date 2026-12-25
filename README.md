@@ -114,7 +114,7 @@ Secrets go in `.env` (ignored by git). Settings go in `config.toml` (also ignore
 | `[ocr]` | `enabled` | `true` | Turn OCR on or off. |
 | `[ignored]` | `enabled`, `min_lines`, `data_dir`, `keywords`, `target_chat` | `true`, `50`, `data/ignored`, `["recommend", "trade setup", "btst"]`, `""` | Short Telegram OCR Markdown is moved to `data_dir`. Only files with a keyword send a header to `target_chat`. |
 | `[ocr]` | `media_dir` | `data/telegram/media` | Where Telegram files are saved. Files go in `<media_dir>/<media_kind>/`. |
-| `[ocr]` | `page_workers` | `2` | Page threads for OCR. Each thread loads its own Docling model copy. |
+| `[ocr]` | `page_workers` | `4` | Page threads for OCR. All pages of all pending files share one pool. Each thread loads its own Docling model copy. |
 | `[ocr.quality]` | `enabled` | `true` | Zero-LLM quality gate after every extraction step. |
 | `[ocr.quality]` | thresholds | see example | `min_text_lines`, `min_table_rows`, `max_empty_table_cell_ratio`, `high_dark_pixel_ratio`, `high_visual_max_words`, `large_graphic_area_ratio`, `low_chars_for_visual`, `blank_dark_pixel_ratio`. |
 | `[ocr.fallback_local]` | `enabled` | `false` | Level 1 fallback: local vision model on an OpenAI-compatible endpoint. |

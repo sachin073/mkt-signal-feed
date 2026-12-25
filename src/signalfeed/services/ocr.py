@@ -232,7 +232,7 @@ def _page_paths(dest: Path, media_dir: Path, post: RawPost) -> list[Path]:
     return split_pdf_to_pages(dest, pages_dir)
 
 
-def _process_page(
+def process_page(
     page_number: int, page_path: Path, context: _PageContext
 ) -> PageResult:
     quality = context.quality
@@ -389,13 +389,13 @@ def process_pages(
     if workers == 1:
         results: list[PageResult] = []
         for number, path in tasks:
-            results.append(_process_page(number, path, context))
+            results.append(process_page(number, path, context))
             if on_page_done is not None:
                 on_page_done()
         return results
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {
-            pool.submit(_process_page, number, path, context): index
+            pool.submit(process_page, number, path, context): index
             for index, (number, path) in enumerate(tasks)
         }
         ordered: list[PageResult | None] = [None] * len(tasks)
@@ -406,6 +406,9 @@ def process_pages(
     return [page for page in ordered if page is not None]
 
 
+_process_page = process_page
+
+
 def run_ocr(
     store: Store,
     client: object,
@@ -413,7 +416,7 @@ def run_ocr(
     *,
     limit: int | None = None,
     force: bool = False,
-    page_workers: int = 2,
+    page_workers: int = 4,
     quality: QualityGateConfig | None = None,
     fallback_local: FallbackConfig | None = None,
     fallback_google: FallbackConfig | None = None,

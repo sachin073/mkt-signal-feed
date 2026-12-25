@@ -40,8 +40,8 @@ class CompanyOcrTest(unittest.TestCase):
                 "signalfeed.services.company_ocr.split_pdf_to_pages",
                 side_effect=lambda path, pages_dir: [path],
             ), mock.patch(
-                "signalfeed.services.company_ocr.process_pages",
-                return_value=[page],
+                "signalfeed.services.company_ocr.process_page",
+                return_value=page,
             ) as process:
                 first = run_company_ocr(
                     company_dir,
