@@ -7,6 +7,7 @@ These rules apply to every change in `mkt-signal-feed`.
 3. **Use sensible names.** Names must say what the thing is or does. Use `twitter`, not `x`. Use `get_user_tweets`, not `fetch2`. Avoid short names like `d`, `tmp`, `x` for real values.
 4. **Test the critical path, not every method.** Write one good test for the operation that must not break (for example `poll` saves posts once, `send` sends once, OCR extracts text, guardrail blocks a token). Do not write a test for every small helper.
 5. **No negative tests.** Test the good path only. Do not add tests that check failures, errors, bad input or edge cases.
+6. **Secrets in `.env`, settings in `config.toml`.** Put every secret (tokens, API keys, passwords) in `.env` only. Put every setting (URLs, model names, limits, flags) in `config.toml` only. Never put secrets in `config.toml` and never put settings in `.env`. Only `src/signalfeed/config.py` reads `.env` or environment variables. Other code gets secrets and settings through `AppConfig`.
 
 Also follow `WORKING-RULES.md` (simple English, secrets guardrail, no plain secrets in git).
 

@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "docling[rapidocr]>=2.159.1",
+    "rich>=13.0",
 ]
 
 [project.scripts]

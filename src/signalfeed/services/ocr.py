@@ -1,7 +1,7 @@
 """Download PDF and image posts and extract their text with Docling + RapidOCR.
 
 Each page goes through a quality gate (OpenCV + rules, no LLM). Pages that
-fail the gate go to level 1 (local VLM) and then level 2 (cloud VLM) when
+fail the gate go to the local VLM, then LlamaParse, then the cloud VLM when
 configured. Unresolved pages go to the manual review queue.
 """
 
@@ -11,16 +11,18 @@ import logging
 import os
 import threading
 import warnings
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 
-from signalfeed.config import FallbackConfig, QualityGateConfig
+from signalfeed.config import FallbackConfig, LlamaParseConfig, QualityGateConfig
 from signalfeed.models import RawPost
 from signalfeed.persistence.store import Store
 from signalfeed.services.fallback import (
     CLOUD_METHOD,
     LOCAL_METHOD,
+    LlamaParseFallback,
     VisionFallback,
 )
 from signalfeed.services.pdf_pages import (
@@ -50,6 +52,8 @@ MAX_SAVED_OCR_CHARS = 4_000_000
 MAX_PRINTED_CHARS = 160
 DOCLING_METHOD = "docling_standard"
 _CONVERTER_LOCAL = threading.local()
+_EXECUTOR_LOCK = threading.Lock()
+_EXECUTORS: dict[int, ThreadPoolExecutor] = {}
 logger = logging.getLogger(__name__)
 _QUIET_DONE = False
 
@@ -97,10 +101,14 @@ class OcrResult:
 
 
 @dataclass(frozen=True, slots=True)
-class _PageContext:
+class PageContext:
     quality: QualityGateConfig
     local: VisionFallback | None
-    cloud: VisionFallback | None
+    llamaparse: LlamaParseFallback | None = None
+    cloud: VisionFallback | None = None
+
+
+_PageContext = PageContext
 
 
 def _first_line(text: str) -> str:
@@ -113,10 +121,29 @@ def _first_line(text: str) -> str:
     return ""
 
 
+def get_ocr_executor(workers: int) -> ThreadPoolExecutor:
+    """Return one shared worker pool per worker count.
+
+    Reusing the same threads keeps one Docling model copy per worker and
+    stops model reloads (and RAM growth) on every OCR cycle.
+    """
+    count = max(1, workers)
+    with _EXECUTOR_LOCK:
+        executor = _EXECUTORS.get(count)
+        if executor is None:
+            executor = ThreadPoolExecutor(
+                max_workers=count, thread_name_prefix="ocr-page"
+            )
+            _EXECUTORS[count] = executor
+        return executor
+
+
 def _get_converter() -> object:
     """Create one Docling converter per worker thread, on first use.
 
     Docling uses CUDA when PyTorch sees a GPU, and falls back to CPU.
+    Worker threads are kept alive in the shared pool, so each thread loads
+    its model once for the life of the process.
     """
     converter = getattr(_CONVERTER_LOCAL, "converter", None)
     if converter is None:
@@ -226,7 +253,7 @@ def _page_paths(dest: Path, media_dir: Path, post: RawPost) -> list[Path]:
     return split_pdf_to_pages(dest, pages_dir)
 
 
-def _process_page(
+def process_page(
     page_number: int, page_path: Path, context: _PageContext
 ) -> PageResult:
     quality = context.quality
@@ -295,7 +322,7 @@ def _process_page(
     elif gate_blocks:
         review_reasons.extend(docling_gate.triggered_rules)
         resolved = False
-        for fallback in (context.local, context.cloud):
+        for fallback in (context.local, context.llamaparse, context.cloud):
             if fallback is None:
                 continue
             if image is None:
@@ -303,7 +330,7 @@ def _process_page(
                     f"page image unreadable: {image_error or 'unknown error'}"
                 )
                 break
-            result = fallback.extract(image, docling_text)
+            result = fallback.extract(image, docling_text, page_path)
             if result.error:
                 steps.append(
                     PageStep(PAGE_FAILED, fallback.method, 0, result.error)
@@ -370,23 +397,37 @@ def _process_page(
     )
 
 
-def _process_pages(
-    page_paths: list[Path], page_workers: int, context: _PageContext
+def process_pages(
+    page_paths: list[Path],
+    page_workers: int,
+    context: PageContext,
+    on_page_done: Callable[[], None] | None = None,
 ) -> list[PageResult]:
     tasks = list(enumerate(page_paths, start=1))
     if not tasks:
         return []
-    workers = max(1, min(page_workers, len(tasks)))
+    workers = max(1, page_workers)
     if workers == 1:
-        return [
-            _process_page(number, path, context) for number, path in tasks
-        ]
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        return list(
-            pool.map(
-                lambda item: _process_page(item[0], item[1], context), tasks
-            )
-        )
+        results: list[PageResult] = []
+        for number, path in tasks:
+            results.append(process_page(number, path, context))
+            if on_page_done is not None:
+                on_page_done()
+        return results
+    pool = get_ocr_executor(workers)
+    futures = {
+        pool.submit(process_page, number, path, context): index
+        for index, (number, path) in enumerate(tasks)
+    }
+    ordered: list[PageResult | None] = [None] * len(tasks)
+    for future in as_completed(futures):
+        ordered[futures[future]] = future.result()
+        if on_page_done is not None:
+            on_page_done()
+    return [page for page in ordered if page is not None]
+
+
+_process_page = process_page
 
 
 def run_ocr(
@@ -396,16 +437,17 @@ def run_ocr(
     *,
     limit: int | None = None,
     force: bool = False,
-    page_workers: int = 2,
+    page_workers: int = 4,
     quality: QualityGateConfig | None = None,
     fallback_local: FallbackConfig | None = None,
+    fallback_llamaparse: LlamaParseConfig | None = None,
     fallback_cloud: FallbackConfig | None = None,
 ) -> OcrResult:
     """Download media posts and extract their text.
 
     PDFs are split into page PDFs. Pages run in parallel. Every page goes
-    through the quality gate. Pages flagged by the gate try the local VLM
-    (level 1), then the cloud VLM (level 2), when enabled. Pages that stay
+    through the quality gate. Pages flagged by the gate try the local VLM,
+    then LlamaParse, then the cloud VLM, when enabled. Pages that stay
     unresolved go to the manual review queue. By default, only posts with no
     OCR text are processed. With force=True, every media post is processed.
     """
@@ -415,12 +457,19 @@ def run_ocr(
         if fallback_local and fallback_local.enabled
         else None
     )
+    llamaparse = (
+        LlamaParseFallback(fallback_llamaparse)
+        if fallback_llamaparse and fallback_llamaparse.enabled
+        else None
+    )
     cloud = (
         VisionFallback(CLOUD_METHOD, fallback_cloud)
         if fallback_cloud and fallback_cloud.enabled
         else None
     )
-    context = _PageContext(quality=quality, local=local, cloud=cloud)
+    context = PageContext(
+        quality=quality, local=local, llamaparse=llamaparse, cloud=cloud
+    )
     media_dir.mkdir(parents=True, exist_ok=True)
     posts = store.posts_with_media() if force else store.posts_missing_ocr()
     if limit is not None:
@@ -434,7 +483,8 @@ def run_ocr(
         label = f"{post.channel} {post.message_id}"
         try:
             file_path = client.get_file(post.file_id)  # type: ignore[attr-defined]
-            dest = media_dir / (
+            media_type = _safe_channel(post.media_kind or "other")
+            dest = media_dir / media_type / (
                 f"{_safe_channel(post.channel)}_{post.message_id}"
                 f"{_suffix(post, file_path)}"
             )
@@ -442,7 +492,7 @@ def run_ocr(
             client.download_file(file_path, dest)  # type: ignore[attr-defined]
             logger.info("ocr: (%s) extracting text", label)
             page_paths = _page_paths(dest, media_dir, post)
-            results = _process_pages(page_paths, page_workers, context)
+            results = process_pages(page_paths, page_workers, context)
             report = build_report(
                 label, post.file_name or dest.name, results
             )

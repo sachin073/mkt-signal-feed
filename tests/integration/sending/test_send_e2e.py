@@ -153,8 +153,11 @@ class SendEndToEndTest(unittest.TestCase):
                 "window_hours = 876000\n",
                 encoding="utf-8",
             )
+            (tmp_path / ".env").write_text(
+                f"TELEGRAM_BOT_TOKEN={self.TOKEN}\n", encoding="utf-8"
+            )
             env = os.environ.copy()
-            env["TELEGRAM_BOT_TOKEN"] = self.TOKEN
+            env.pop("TELEGRAM_BOT_TOKEN", None)
             env["NO_PROXY"] = "127.0.0.1,localhost"
             env["no_proxy"] = "127.0.0.1,localhost"
 

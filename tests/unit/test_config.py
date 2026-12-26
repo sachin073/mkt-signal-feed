@@ -44,6 +44,16 @@ class ConfigTest(unittest.TestCase):
             config = load_config(config_path, env_path=env_path, environ={})
         self.assertEqual(config.telegram.bot_token, "dotenv-token")
 
+    def test_loads_token_from_dotenv_next_to_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config_path = Path(tmp) / "config.toml"
+            config_path.write_text(SAMPLE_CONFIG, encoding="utf-8")
+            (Path(tmp) / ".env").write_text(
+                "TELEGRAM_BOT_TOKEN=next-to-config-token\n", encoding="utf-8"
+            )
+            config = load_config(config_path, environ={})
+        self.assertEqual(config.telegram.bot_token, "next-to-config-token")
+
     def test_loads_stock_download_settings(self) -> None:
         sample = SAMPLE_CONFIG + """
 [stocks]

@@ -43,7 +43,8 @@ def select_unsent_posts(
     posts = [
         post
         for post in store.list_raw_posts()
-        if post_key(post) not in sent
+        if not post.ignored
+        and post_key(post) not in sent
         and (all_posts or post.posted_at >= cutoff)
     ]
     posts.sort(key=lambda post: (post.posted_at, post.message_id), reverse=True)

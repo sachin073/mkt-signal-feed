@@ -26,6 +26,8 @@ class RawPost:
     ocr_text: str = ""
     ocr_note: str = ""  # Warning when OCR text was cut off.
     source: str = "telegram"  # "telegram" or "twitter"
+    ignored: bool = False  # True when the post is kept out of the digest.
+    ignored_file: str = ""  # Path of the moved Markdown file.
 
 
 @dataclass(frozen=True, slots=True)

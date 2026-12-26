@@ -45,7 +45,7 @@ class StockDownloadConfig:
     enabled: bool = True
     stocks_file: Path = Path("config/stocks.csv")
     rules_file: Path = Path("config/announcement-rules.yaml")
-    data_dir: Path = Path("data/company")
+    data_dir: Path = Path("data/screener/company")
     status_log: Path = Path("logs/batch-job-status.log")
     api_base: str = DEFAULT_SCREENER_API_BASE
     lookback_days: int = 365
@@ -73,6 +73,17 @@ class DigestConfig:
     max_items: int = 10
     window_hours: int = 24
     max_messages: int = 10
+
+
+@dataclass(frozen=True, slots=True)
+class IgnoredConfig:
+    """Settings for short Telegram posts that are kept out of the digest."""
+
+    enabled: bool = True
+    min_lines: int = 50
+    data_dir: Path = Path("data/ignored")
+    keywords: tuple[str, ...] = ("recommend", "trade setup", "btst")
+    target_chat: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,16 +115,30 @@ class FallbackConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class LlamaParseConfig:
+    """Settings for the LlamaParse fallback level."""
+
+    enabled: bool = False
+    base_url: str = "https://api.cloud.llamaindex.ai"
+    api_key_env: str = "LLAMA_CLOUD_API_KEY"
+    api_key: str = field(default="", repr=False)
+    tier: str = "cost_effective"
+    timeout_seconds: int = 120
+    max_wait_seconds: int = 300
+
+
+@dataclass(frozen=True, slots=True)
 class OcrConfig:
     enabled: bool = True
-    media_dir: Path = Path("data/media")
-    page_workers: int = 2
+    media_dir: Path = Path("data/telegram/media")
+    page_workers: int = 4
     quality: QualityGateConfig = QualityGateConfig()
     fallback_local: FallbackConfig = FallbackConfig(
         base_url="http://127.0.0.1:11434/v1",
         model="granite3.2-vision",
         api_key_env="LOCAL_VLM_API_KEY",
     )
+    fallback_llamaparse: LlamaParseConfig = LlamaParseConfig()
     fallback_cloud: FallbackConfig = FallbackConfig(
         base_url="https://api.openai.com/v1",
         model="",
@@ -141,6 +166,7 @@ class AppConfig:
     stocks: StockDownloadConfig = StockDownloadConfig()
     execution: ExecutionConfig = ExecutionConfig()
     download_scheduler: DownloadSchedulerConfig = DownloadSchedulerConfig()
+    ignored: IgnoredConfig = IgnoredConfig()
 
 
 def _load_quality(raw: Mapping[str, object]) -> QualityGateConfig:
@@ -211,6 +237,34 @@ def _load_fallback(
     )
 
 
+def _load_llama_parse(
+    raw: Mapping[str, object],
+    defaults: LlamaParseConfig,
+    env_vars: Mapping[str, str],
+) -> LlamaParseConfig:
+    enabled = bool(raw.get("enabled", defaults.enabled))
+    base_url = str(raw.get("base_url", defaults.base_url)).strip().rstrip("/")
+    api_key_env = str(raw.get("api_key_env", defaults.api_key_env)).strip()
+    api_key = env_vars.get(api_key_env, "").strip() if api_key_env else ""
+    if enabled and not base_url:
+        raise ConfigError("ocr.fallback_llamaparse.base_url is empty.")
+    if enabled and not api_key:
+        raise ConfigError(
+            f"{api_key_env} is not set. Put it in .env or the environment."
+        )
+    return LlamaParseConfig(
+        enabled=enabled,
+        base_url=base_url,
+        api_key_env=api_key_env,
+        api_key=api_key,
+        tier=str(raw.get("tier", defaults.tier)).strip() or defaults.tier,
+        timeout_seconds=int(raw.get("timeout_seconds", defaults.timeout_seconds)),
+        max_wait_seconds=int(
+            raw.get("max_wait_seconds", defaults.max_wait_seconds)
+        ),
+    )
+
+
 def load_dotenv(path: Path) -> dict[str, str]:
     """Read simple KEY=VALUE lines from a .env file."""
     values: dict[str, str] = {}
@@ -228,14 +282,17 @@ def load_dotenv(path: Path) -> dict[str, str]:
 def load_config(
     config_path: Path | str = DEFAULT_CONFIG_PATH,
     *,
-    env_path: Path | str = DEFAULT_ENV_PATH,
+    env_path: Path | str | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> AppConfig:
-    """Load settings from config.toml and secrets from the environment.
+    """Load settings from config.toml and secrets from .env.
 
-    Environment variables take priority over values in the .env file.
+    By default the .env file sits next to config.toml. Environment
+    variables take priority over values in the .env file.
     """
     config_path = Path(config_path)
+    if env_path is None:
+        env_path = config_path.parent / DEFAULT_ENV_PATH
     if not config_path.is_file():
         raise ConfigError(
             f"Config file not found: {config_path}. "
@@ -261,12 +318,24 @@ def load_config(
     ocr_raw = raw.get("ocr", {})
     quality_raw = ocr_raw.get("quality", {})
     local_raw = ocr_raw.get("fallback_local", {})
+    llamaparse_raw = ocr_raw.get("fallback_llamaparse", {})
     cloud_raw = ocr_raw.get("fallback_cloud", {})
     twitter_raw = raw.get("twitter", {})
     stocks_raw = raw.get("stocks", {})
     execution_raw = raw.get("execution", {})
     scheduler_raw = raw.get("scheduler", {})
+    ignored_raw = raw.get("ignored", {})
+    page_workers = int(ocr_raw.get("page_workers", 4))
+    if page_workers < 1:
+        raise ConfigError("ocr.page_workers must be 1 or more.")
     ocr_defaults = OcrConfig()
+    ignored_keywords = tuple(
+        str(keyword).strip()
+        for keyword in ignored_raw.get(
+            "keywords", list(IgnoredConfig().keywords)
+        )
+        if str(keyword).strip()
+    )
     batch_size = int(execution_raw.get("batch_size", 5))
     if batch_size < 1:
         raise ConfigError("execution.batch_size must be 1 or more.")
@@ -312,8 +381,10 @@ def load_config(
         ),
         ocr=OcrConfig(
             enabled=bool(ocr_raw.get("enabled", True)),
-            media_dir=Path(ocr_raw.get("media_dir", "data/media")),
-            page_workers=int(ocr_raw.get("page_workers", 2)),
+            media_dir=Path(
+                ocr_raw.get("media_dir", "data/telegram/media")
+            ),
+            page_workers=page_workers,
             quality=_load_quality(quality_raw),
             fallback_local=_load_fallback(
                 local_raw,
@@ -321,6 +392,11 @@ def load_config(
                 env_vars,
                 section="fallback_local",
                 key_required=False,
+            ),
+            fallback_llamaparse=_load_llama_parse(
+                llamaparse_raw,
+                ocr_defaults.fallback_llamaparse,
+                env_vars,
             ),
             fallback_cloud=_load_fallback(
                 cloud_raw,
@@ -352,7 +428,7 @@ def load_config(
                 )
             ),
             data_dir=Path(
-                str(stocks_raw.get("data_dir", "data/company"))
+                str(stocks_raw.get("data_dir", "data/screener/company"))
             ),
             status_log=Path(
                 str(
@@ -385,5 +461,16 @@ def load_config(
         download_scheduler=DownloadSchedulerConfig(
             run_on_startup=bool(scheduler_raw.get("run_on_startup", True)),
             interval_minutes=interval_minutes,
+        ),
+        ignored=IgnoredConfig(
+            enabled=bool(ignored_raw.get("enabled", True)),
+            min_lines=int(
+                ignored_raw.get("min_lines", IgnoredConfig().min_lines)
+            ),
+            data_dir=Path(
+                str(ignored_raw.get("data_dir", "data/ignored"))
+            ),
+            keywords=ignored_keywords,
+            target_chat=str(ignored_raw.get("target_chat", "")).strip(),
         ),
     )
