@@ -1,4 +1,4 @@
-"""Vision fallbacks for weak pages: local VLM, Google AI, cloud VLM."""
+"""Fallbacks for weak pages: local VLM, LlamaParse, cloud VLM."""
 
 from __future__ import annotations
 
@@ -6,15 +6,17 @@ import io
 import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 from PIL import Image
 
+from signalfeed.clients.llamaparse import LlamaParseClient, LlamaParseError
 from signalfeed.clients.vision import VisionApiError, VisionClient
-from signalfeed.config import FallbackConfig
+from signalfeed.config import FallbackConfig, LlamaParseConfig
 from signalfeed.guardrail import SecretLeakError, prepare_llm_text
 
 LOCAL_METHOD = "local_vlm"
-GOOGLE_METHOD = "google_ai"
+LLAMA_PARSE_METHOD = "llama_parse"
 CLOUD_METHOD = "cloud_vlm"
 MAX_CONTEXT_CHARS = 6000
 FALLBACK_PROMPT = """You are extracting financial information from a presentation slide.
@@ -119,7 +121,10 @@ class VisionFallback:
         )
 
     def extract(
-        self, image: Image.Image, existing_text: str = ""
+        self,
+        image: Image.Image,
+        existing_text: str = "",
+        page_path: Path | None = None,
     ) -> FallbackResult:
         prompt = FALLBACK_PROMPT
         if existing_text.strip():
@@ -150,3 +155,31 @@ class VisionFallback:
             parse_ok=parse_ok,
             error="" if parse_ok else "model JSON could not be parsed",
         )
+
+
+class LlamaParseFallback:
+    """Fallback level: sends the page file to LlamaParse and returns Markdown."""
+
+    def __init__(self, config: LlamaParseConfig) -> None:
+        self.method = LLAMA_PARSE_METHOD
+        self._client = LlamaParseClient(
+            base_url=config.base_url,
+            api_key=config.api_key,
+            tier=config.tier,
+            timeout_seconds=config.timeout_seconds,
+            max_wait_seconds=config.max_wait_seconds,
+        )
+
+    def extract(
+        self,
+        image: Image.Image,
+        existing_text: str = "",
+        page_path: Path | None = None,
+    ) -> FallbackResult:
+        if page_path is None or not page_path.is_file():
+            return FallbackResult(self.method, error="page file not found")
+        try:
+            text = self._client.parse_file(page_path)
+        except LlamaParseError as exc:
+            return FallbackResult(self.method, error=str(exc))
+        return FallbackResult(self.method, text=text, raw=text)

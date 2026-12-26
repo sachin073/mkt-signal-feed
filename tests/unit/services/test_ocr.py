@@ -10,7 +10,7 @@ from signalfeed.persistence.store import Store
 from signalfeed.services.digest import build_digest
 from signalfeed.services.fallback import (
     CLOUD_METHOD,
-    GOOGLE_METHOD,
+    LLAMA_PARSE_METHOD,
     LOCAL_METHOD,
     FallbackResult,
 )
@@ -163,7 +163,7 @@ class OcrTest(unittest.TestCase):
 
 
 class ChainOcrTest(unittest.TestCase):
-    def test_google_runs_between_local_and_cloud(self) -> None:
+    def test_llama_parse_runs_between_local_and_cloud(self) -> None:
         calls: list[str] = []
 
         class FakeFallback:
@@ -171,7 +171,12 @@ class ChainOcrTest(unittest.TestCase):
                 self.method = method
                 self._text = text
 
-            def extract(self, image: object, existing_text: str = "") -> FallbackResult:
+            def extract(
+                self,
+                image: object,
+                existing_text: str = "",
+                page_path: Path | None = None,
+            ) -> FallbackResult:
                 calls.append(self.method)
                 return FallbackResult(self.method, text=self._text)
 
@@ -184,7 +189,7 @@ class ChainOcrTest(unittest.TestCase):
                 large_graphic_area_ratio=1.0,
             ),
             local=FakeFallback(LOCAL_METHOD, "tiny"),
-            google=FakeFallback(GOOGLE_METHOD, good_text),
+            llamaparse=FakeFallback(LLAMA_PARSE_METHOD, good_text),
             cloud=FakeFallback(CLOUD_METHOD, good_text),
         )
         metrics = ImageMetrics(0.0, 1.0, 0, 0, 0, 0.0)
@@ -199,9 +204,9 @@ class ChainOcrTest(unittest.TestCase):
             return_value=metrics,
         ):
             result = _process_page(1, Path("page_001.pdf"), context)
-        self.assertEqual(calls, [LOCAL_METHOD, GOOGLE_METHOD])
+        self.assertEqual(calls, [LOCAL_METHOD, LLAMA_PARSE_METHOD])
         self.assertEqual(result.state, PAGE_PARSED)
-        self.assertEqual(result.method, GOOGLE_METHOD)
+        self.assertEqual(result.method, LLAMA_PARSE_METHOD)
         self.assertEqual(result.text, good_text)
 
 

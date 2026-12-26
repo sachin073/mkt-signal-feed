@@ -89,7 +89,8 @@ def load_page_image(page_path: Path) -> Image.Image:
         finally:
             source.close()
     else:
-        image = Image.open(page_path).convert("RGB")
+        with Image.open(page_path) as opened:
+            image = opened.convert("RGB")
     width, height = image.size
     longest = max(width, height)
     if longest > MAX_IMAGE_SIDE:

@@ -45,7 +45,7 @@
   <text x="818" y="184" font-size="12.5" fill="#166534">Docling + RapidOCR · Markdown + front matter</text>
   <text x="818" y="204" font-size="12.5" fill="#166534">per-page report · gate reply after each step</text>
   <text x="818" y="224" font-size="12.5" fill="#166534">quality gate: OpenCV + rules only, no LLM</text>
-  <text x="818" y="244" font-size="12.5" fill="#166534">fallback L1 local VLM · L2 cloud VLM (optional)</text>
+  <text x="818" y="244" font-size="12.5" fill="#166534">fallback L1 local VLM · L2 LlamaParse · L3 cloud VLM (optional)</text>
   <text x="818" y="264" font-size="12.5" fill="#166534">unresolved page → manual review queue</text>
   <text x="818" y="286" font-size="11.5" fill="#166534">au-ppt.pdf: 48 pages parsed in 66.9s</text>
 

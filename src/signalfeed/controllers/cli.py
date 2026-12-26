@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import signal
 import sys
 import threading
@@ -123,7 +124,7 @@ def _pipeline_steps(config: AppConfig) -> tuple[tuple[str, bool], ...]:
         ("Docling", True),
         ("Quality gate", ocr.quality.enabled),
         ("Local VLM", ocr.fallback_local.enabled),
-        ("Google AI", ocr.fallback_google.enabled),
+        ("LlamaParse", ocr.fallback_llamaparse.enabled),
         ("Cloud VLM", ocr.fallback_cloud.enabled),
         ("Manual review", True),
     )
@@ -222,7 +223,7 @@ def _run_company_ocr(config: AppConfig, progress: object | None = None):
         page_workers=config.ocr.page_workers,
         quality=config.ocr.quality,
         fallback_local=config.ocr.fallback_local,
-        fallback_google=config.ocr.fallback_google,
+        fallback_llamaparse=config.ocr.fallback_llamaparse,
         fallback_cloud=config.ocr.fallback_cloud,
         progress=progress,
     )
@@ -241,7 +242,7 @@ def _run_telegram_ocr(config: AppConfig, *, force: bool = False):
             page_workers=config.ocr.page_workers,
             quality=config.ocr.quality,
             fallback_local=config.ocr.fallback_local,
-            fallback_google=config.ocr.fallback_google,
+            fallback_llamaparse=config.ocr.fallback_llamaparse,
             fallback_cloud=config.ocr.fallback_cloud,
         )
 
@@ -382,8 +383,15 @@ def _run_schedulers_until_stop(
     schedulers: Sequence[DownloadScheduler | PollScheduler],
 ) -> None:
     stop = threading.Event()
+    signals_seen = 0
 
     def handle_stop(signum: int, frame: object) -> None:
+        nonlocal signals_seen
+        signals_seen += 1
+        if signals_seen >= 2:
+            # A running OCR page can hold the process open. Exit at once.
+            logger.warning("run: second stop signal %s, exit now", signum)
+            os._exit(130)
         logger.info("run: shutdown signal %s", signum)
         stop.set()
         for scheduler in schedulers:

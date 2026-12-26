@@ -1,7 +1,7 @@
 """Download PDF and image posts and extract their text with Docling + RapidOCR.
 
 Each page goes through a quality gate (OpenCV + rules, no LLM). Pages that
-fail the gate go to the local VLM, then Google AI, then the cloud VLM when
+fail the gate go to the local VLM, then LlamaParse, then the cloud VLM when
 configured. Unresolved pages go to the manual review queue.
 """
 
@@ -16,13 +16,13 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 
-from signalfeed.config import FallbackConfig, QualityGateConfig
+from signalfeed.config import FallbackConfig, LlamaParseConfig, QualityGateConfig
 from signalfeed.models import RawPost
 from signalfeed.persistence.store import Store
 from signalfeed.services.fallback import (
     CLOUD_METHOD,
-    GOOGLE_METHOD,
     LOCAL_METHOD,
+    LlamaParseFallback,
     VisionFallback,
 )
 from signalfeed.services.pdf_pages import (
@@ -52,6 +52,8 @@ MAX_SAVED_OCR_CHARS = 4_000_000
 MAX_PRINTED_CHARS = 160
 DOCLING_METHOD = "docling_standard"
 _CONVERTER_LOCAL = threading.local()
+_EXECUTOR_LOCK = threading.Lock()
+_EXECUTORS: dict[int, ThreadPoolExecutor] = {}
 logger = logging.getLogger(__name__)
 _QUIET_DONE = False
 
@@ -102,7 +104,7 @@ class OcrResult:
 class PageContext:
     quality: QualityGateConfig
     local: VisionFallback | None
-    google: VisionFallback | None = None
+    llamaparse: LlamaParseFallback | None = None
     cloud: VisionFallback | None = None
 
 
@@ -119,10 +121,29 @@ def _first_line(text: str) -> str:
     return ""
 
 
+def get_ocr_executor(workers: int) -> ThreadPoolExecutor:
+    """Return one shared worker pool per worker count.
+
+    Reusing the same threads keeps one Docling model copy per worker and
+    stops model reloads (and RAM growth) on every OCR cycle.
+    """
+    count = max(1, workers)
+    with _EXECUTOR_LOCK:
+        executor = _EXECUTORS.get(count)
+        if executor is None:
+            executor = ThreadPoolExecutor(
+                max_workers=count, thread_name_prefix="ocr-page"
+            )
+            _EXECUTORS[count] = executor
+        return executor
+
+
 def _get_converter() -> object:
     """Create one Docling converter per worker thread, on first use.
 
     Docling uses CUDA when PyTorch sees a GPU, and falls back to CPU.
+    Worker threads are kept alive in the shared pool, so each thread loads
+    its model once for the life of the process.
     """
     converter = getattr(_CONVERTER_LOCAL, "converter", None)
     if converter is None:
@@ -301,7 +322,7 @@ def process_page(
     elif gate_blocks:
         review_reasons.extend(docling_gate.triggered_rules)
         resolved = False
-        for fallback in (context.local, context.google, context.cloud):
+        for fallback in (context.local, context.llamaparse, context.cloud):
             if fallback is None:
                 continue
             if image is None:
@@ -309,7 +330,7 @@ def process_page(
                     f"page image unreadable: {image_error or 'unknown error'}"
                 )
                 break
-            result = fallback.extract(image, docling_text)
+            result = fallback.extract(image, docling_text, page_path)
             if result.error:
                 steps.append(
                     PageStep(PAGE_FAILED, fallback.method, 0, result.error)
@@ -385,7 +406,7 @@ def process_pages(
     tasks = list(enumerate(page_paths, start=1))
     if not tasks:
         return []
-    workers = max(1, min(page_workers, len(tasks)))
+    workers = max(1, page_workers)
     if workers == 1:
         results: list[PageResult] = []
         for number, path in tasks:
@@ -393,16 +414,16 @@ def process_pages(
             if on_page_done is not None:
                 on_page_done()
         return results
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {
-            pool.submit(process_page, number, path, context): index
-            for index, (number, path) in enumerate(tasks)
-        }
-        ordered: list[PageResult | None] = [None] * len(tasks)
-        for future in as_completed(futures):
-            ordered[futures[future]] = future.result()
-            if on_page_done is not None:
-                on_page_done()
+    pool = get_ocr_executor(workers)
+    futures = {
+        pool.submit(process_page, number, path, context): index
+        for index, (number, path) in enumerate(tasks)
+    }
+    ordered: list[PageResult | None] = [None] * len(tasks)
+    for future in as_completed(futures):
+        ordered[futures[future]] = future.result()
+        if on_page_done is not None:
+            on_page_done()
     return [page for page in ordered if page is not None]
 
 
@@ -419,14 +440,14 @@ def run_ocr(
     page_workers: int = 4,
     quality: QualityGateConfig | None = None,
     fallback_local: FallbackConfig | None = None,
-    fallback_google: FallbackConfig | None = None,
+    fallback_llamaparse: LlamaParseConfig | None = None,
     fallback_cloud: FallbackConfig | None = None,
 ) -> OcrResult:
     """Download media posts and extract their text.
 
     PDFs are split into page PDFs. Pages run in parallel. Every page goes
     through the quality gate. Pages flagged by the gate try the local VLM,
-    then Google AI, then the cloud VLM, when enabled. Pages that stay
+    then LlamaParse, then the cloud VLM, when enabled. Pages that stay
     unresolved go to the manual review queue. By default, only posts with no
     OCR text are processed. With force=True, every media post is processed.
     """
@@ -436,9 +457,9 @@ def run_ocr(
         if fallback_local and fallback_local.enabled
         else None
     )
-    google = (
-        VisionFallback(GOOGLE_METHOD, fallback_google)
-        if fallback_google and fallback_google.enabled
+    llamaparse = (
+        LlamaParseFallback(fallback_llamaparse)
+        if fallback_llamaparse and fallback_llamaparse.enabled
         else None
     )
     cloud = (
@@ -447,7 +468,7 @@ def run_ocr(
         else None
     )
     context = PageContext(
-        quality=quality, local=local, google=google, cloud=cloud
+        quality=quality, local=local, llamaparse=llamaparse, cloud=cloud
     )
     media_dir.mkdir(parents=True, exist_ok=True)
     posts = store.posts_with_media() if force else store.posts_missing_ocr()

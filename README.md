@@ -37,7 +37,7 @@ src/signalfeed/
     ocr.py                 download media, split pages, OCR pages, run gate + fallbacks
     pdf_pages.py           split PDF to page PDFs, build per-page report
     quality_gate.py        zero-LLM page check (OpenCV + rules)
-    fallback.py            local VLM, Google AI and cloud VLM adapters
+    fallback.py            local VLM, LlamaParse and cloud VLM adapters
     stock_universe.py      load config/stocks.csv or .md and resolve names
     announcement_rules.py  static keyword rules and filter decision
     company_download.py    download all four document types for one company
@@ -54,6 +54,7 @@ src/signalfeed/
     telegram.py            Telegram Bot API
     twitter.py             X (Twitter) API v2
     vision.py              OpenAI-compatible vision chat client (local or cloud)
+    llamaparse.py          LlamaParse REST client (upload page file, read Markdown)
     screener.py            Screener search, page fetch and file download
   persistence/store.py     file storage (JSONL + OCR text files)
   persistence/company_store.py  data/screener/company/<Stock_Name>/ files
@@ -88,7 +89,7 @@ OCR uses [Docling](https://docling-project.github.io/docling/) with RapidOCR on 
 
 ## Configuration
 
-Secrets go in `.env` (ignored by git). Settings go in `config.toml` (also ignored).
+Secrets go in `.env` (ignored by git), next to `config.toml`. Settings go in `config.toml` (also ignored). Do not put secrets in `config.toml` or settings in `.env`.
 
 `.env` keys:
 
@@ -97,7 +98,7 @@ Secrets go in `.env` (ignored by git). Settings go in `config.toml` (also ignore
 | `TELEGRAM_BOT_TOKEN` | Always. Token from @BotFather. |
 | `TWITTER_BEARER_TOKEN` | Only when `[twitter] enabled = true`. Paid X API v2 token. |
 | `LOCAL_VLM_API_KEY` | Optional. Only when the level 1 local VLM endpoint needs a key. Not needed for Ollama. |
-| `GOOGLE_AI_API_KEY` | Only when `[ocr.fallback_google] enabled = true`. Name can change with `api_key_env`. |
+| `LLAMA_CLOUD_API_KEY` | Only when `[ocr.fallback_llamaparse] enabled = true`. Name can change with `api_key_env`. |
 | `CLOUD_VLM_API_KEY` | Only when `[ocr.fallback_cloud] enabled = true`. Name can change with `api_key_env`. |
 
 `config.toml` sections:
@@ -119,7 +120,8 @@ Secrets go in `.env` (ignored by git). Settings go in `config.toml` (also ignore
 | `[ocr.quality]` | thresholds | see example | `min_text_lines`, `min_table_rows`, `max_empty_table_cell_ratio`, `high_dark_pixel_ratio`, `high_visual_max_words`, `large_graphic_area_ratio`, `low_chars_for_visual`, `blank_dark_pixel_ratio`. |
 | `[ocr.fallback_local]` | `enabled` | `false` | Level 1 fallback: local vision model on an OpenAI-compatible endpoint. |
 | `[ocr.fallback_local]` | `base_url`, `model`, `timeout_seconds`, `max_output_tokens` | see example | Endpoint and model for level 1. Key from `LOCAL_VLM_API_KEY` if needed. |
-| `[ocr.fallback_google]` | `enabled` | `false` | Middle fallback: Google AI (Gemini) on its OpenAI-compatible endpoint. |
+| `[ocr.fallback_llamaparse]` | `enabled` | `false` | Middle fallback: LlamaParse cloud document parser. |
+| `[ocr.fallback_llamaparse]` | `base_url`, `api_key_env`, `tier`, `timeout_seconds`, `max_wait_seconds` | see example | Endpoint, key variable name, parse tier and wait limits for the middle fallback. |
 | `[ocr.fallback_cloud]` | `enabled` | `false` | Last fallback: cloud vision model on an OpenAI-compatible endpoint. |
 | `[ocr.fallback_cloud]` | `base_url`, `model`, `api_key_env`, `timeout_seconds`, `max_output_tokens` | see example | Endpoint, model and key variable name for level 2. |
 | `[twitter]` | `enabled` | `false` | Read X posts with `poll`. Needs `TWITTER_BEARER_TOKEN`. |
@@ -162,7 +164,7 @@ Run commands in the project root, in WSL Ubuntu. Use `uv run python -m signalfee
   poll [twitter]: fetched 2, saved 2 new
   poll done: fetched 2, saved 2 new
   ```
-- `ocr` — first runs `poll` to fetch new posts, then downloads PDF and image posts from Telegram and extracts their text with Docling + RapidOCR. The text is saved as a readable file in `data/store/ocr/` (`.md` from Docling Markdown, else `.txt`). The file name comes from the title of the OCR text (up to five words joined with `_`). For a PDF, the file is first split into page PDFs and the pages run in parallel. Each page goes through a zero-LLM quality gate (OpenCV + rules). A page that fails the gate tries the local VLM, then Google AI, then the cloud VLM, when enabled. Unresolved pages go to `MANUAL_REVIEW` and are saved in `data/store/review_queue.jsonl`. Each post gets a per-page status report in `data/store/reports/`, with one line per page: `PARSED`, `EMPTY`, `FAILED`, or `MANUAL_REVIEW`, plus the gate reply after each step (for example `gate: PASS` or `gate: RETRY [low_text_lines]`). The text is also stored as `ocr_text` for the post. The digest uses it when a post has no caption. The same command also OCRs new PDFs and images under `data/screener/company/<Stock_Name>/` (from `download`); their text goes in `data/screener/company/<Stock_Name>/ocr/` and their reports in `data/store/reports/company_<Stock>_<file>.md`. The download cycle in `download` and `run` runs this company OCR too, so new stock files are picked up without a separate step. Prints the poll lines, then one line per post (first line of OCR text, or an error line), then `ocr done: processed X, failed Y, manual review pages Z`.
+- `ocr` — first runs `poll` to fetch new posts, then downloads PDF and image posts from Telegram and extracts their text with Docling + RapidOCR. The text is saved as a readable file in `data/store/ocr/` (`.md` from Docling Markdown, else `.txt`). The file name comes from the title of the OCR text (up to five words joined with `_`). For a PDF, the file is first split into page PDFs and the pages run in parallel. Each page goes through a zero-LLM quality gate (OpenCV + rules). A page that fails the gate tries the local VLM, then LlamaParse, then the cloud VLM, when enabled. Unresolved pages go to `MANUAL_REVIEW` and are saved in `data/store/review_queue.jsonl`. Each post gets a per-page status report in `data/store/reports/`, with one line per page: `PARSED`, `EMPTY`, `FAILED`, or `MANUAL_REVIEW`, plus the gate reply after each step (for example `gate: PASS` or `gate: RETRY [low_text_lines]`). The text is also stored as `ocr_text` for the post. The digest uses it when a post has no caption. The same command also OCRs new PDFs and images under `data/screener/company/<Stock_Name>/` (from `download`); their text goes in `data/screener/company/<Stock_Name>/ocr/` and their reports in `data/store/reports/company_<Stock>_<file>.md`. The download cycle in `download` and `run` runs this company OCR too, so new stock files are picked up without a separate step. Prints the poll lines, then one line per post (first line of OCR text, or an error line), then `ocr done: processed X, failed Y, manual review pages Z`.
 - `digest` — build the digest from every unsent post in the DB and print it. No time window, no item limit, no send, no state change.
 - `send` — build the digest from unsent posts in the window (up to `max_items`), send it to `digest.target_chat` with `sendMessage`, and save the digest and sent items. A second run sends nothing new.
 - `download` — download stock documents (announcements, investor presentations, concall transcripts, shareholding patterns) for the stocks in `config/stocks.csv` or a Markdown list. It starts one collection at once, then repeats every `scheduler.interval_minutes` and skips a cycle if the old one is still running. Use `download --once` for one cycle. Files go in `data/screener/company/<Stock_Name>/` and status lines go in `logs/batch-job-status.log`. Announcements use static rules from `config/announcement-rules.yaml`.

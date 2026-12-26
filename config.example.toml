@@ -83,15 +83,18 @@ model = "granite3.2-vision"
 timeout_seconds = 120
 max_output_tokens = 1500
 
-[ocr.fallback_google]
-# Middle step: Google AI (Gemini) through its OpenAI-compatible endpoint.
+[ocr.fallback_llamaparse]
+# Middle step: LlamaParse cloud document parser.
+# Uploads the page file and saves the Markdown reply.
 # Needs the API key in .env. The key name comes from api_key_env.
 enabled = false
-base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
-model = "gemini-2.5-flash"
-api_key_env = "GOOGLE_AI_API_KEY"
+base_url = "https://api.cloud.llamaindex.ai"
+api_key_env = "LLAMA_CLOUD_API_KEY"
+# Parse tier: fast, cost_effective or agentic.
+tier = "cost_effective"
 timeout_seconds = 120
-max_output_tokens = 1500
+# How long to wait for one parse job, in seconds.
+max_wait_seconds = 300
 
 [ocr.fallback_cloud]
 # Last step: frontier cloud VLM (any OpenAI-compatible endpoint).
