@@ -35,6 +35,7 @@ from signalfeed.services.pdf_pages import (
     build_report,
     split_pdf_to_pages,
 )
+from signalfeed.services.transcript import separate_speaker_turns
 from signalfeed.services.quality_gate import (
     GATE_BLANK,
     GATE_OFF,
@@ -192,6 +193,11 @@ def _clean_text(text: str) -> str:
     return "\n".join(lines)
 
 
+def prepare_page_text(raw_text: str) -> str:
+    """Clean page text and split inline transcript speaker turns."""
+    return separate_speaker_turns(_clean_text(raw_text))
+
+
 def extract_document_text(path: Path) -> tuple[str, str]:
     """Extract readable text from a PDF or image file with Docling.
 
@@ -287,7 +293,7 @@ def process_page(
     docling_reason = ""
     try:
         raw_text, docling_suffix = extract_document_text(page_path)
-        docling_text = _clean_text(raw_text)
+        docling_text = prepare_page_text(raw_text)
         if not _first_line(docling_text):
             docling_state = PAGE_EMPTY
             docling_reason = "no text found"
@@ -339,7 +345,7 @@ def process_page(
                 )
                 review_reasons.append(f"{fallback.method}: {result.error}")
                 continue
-            fallback_text = _clean_text(result.text)
+            fallback_text = prepare_page_text(result.text)
             fallback_gate = gate_for(fallback_text)
             if not _first_line(fallback_text):
                 steps.append(
