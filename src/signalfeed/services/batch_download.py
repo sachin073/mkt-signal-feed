@@ -17,6 +17,10 @@ from signalfeed.services.company_download import (
     CompanyDownloader,
     CompanyResult,
 )
+from signalfeed.services.download_progress import (
+    DownloadProgressListener,
+    NullDownloadProgress,
+)
 from signalfeed.services.stock_universe import (
     load_stock_specs,
     resolve_stocks,
@@ -81,8 +85,10 @@ def run_download_cycle(
     *,
     client: object | None = None,
     now: datetime | None = None,
+    listener: DownloadProgressListener | None = None,
 ) -> CycleResult:
     """Load the stock list, resolve it, and download in batches."""
+    progress = listener or NullDownloadProgress()
     if client is None:
         client = ScreenerClient(
             stock_config.api_base,
@@ -115,10 +121,12 @@ def run_download_cycle(
         status_log,
         lookback_days=stock_config.lookback_days,
         now=now,
+        listener=progress,
     )
 
     batch_size = max(1, execution.batch_size)
     batches = _chunks(companies, batch_size)
+    progress.cycle_started(len(companies), len(batches), len(unresolved))
     logger.info(
         "download cycle: %d stock(s), %d batch(es), batch size %d",
         len(companies),

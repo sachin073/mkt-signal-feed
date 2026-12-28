@@ -53,7 +53,7 @@ MAX_PRINTED_CHARS = 160
 DOCLING_METHOD = "docling_standard"
 _CONVERTER_LOCAL = threading.local()
 _EXECUTOR_LOCK = threading.Lock()
-_EXECUTORS: dict[int, ThreadPoolExecutor] = {}
+_EXECUTORS: dict[tuple[str, int], ThreadPoolExecutor] = {}
 logger = logging.getLogger(__name__)
 _QUIET_DONE = False
 
@@ -121,20 +121,22 @@ def _first_line(text: str) -> str:
     return ""
 
 
-def get_ocr_executor(workers: int) -> ThreadPoolExecutor:
-    """Return one shared worker pool per worker count.
+def get_ocr_executor(workers: int, name: str = "telegram") -> ThreadPoolExecutor:
+    """Return one worker pool per source name and worker count.
 
-    Reusing the same threads keeps one Docling model copy per worker and
-    stops model reloads (and RAM growth) on every OCR cycle.
+    Telegram and Screener use separate pools, so heavy Screener OCR does not
+    block Telegram OCR. Reusing the same threads keeps one Docling model copy
+    per worker and stops model reloads (and RAM growth) on every OCR cycle.
     """
     count = max(1, workers)
+    key = (name, count)
     with _EXECUTOR_LOCK:
-        executor = _EXECUTORS.get(count)
+        executor = _EXECUTORS.get(key)
         if executor is None:
             executor = ThreadPoolExecutor(
-                max_workers=count, thread_name_prefix="ocr-page"
+                max_workers=count, thread_name_prefix=f"ocr-{name}"
             )
-            _EXECUTORS[count] = executor
+            _EXECUTORS[key] = executor
         return executor
 
 
@@ -142,7 +144,7 @@ def _get_converter() -> object:
     """Create one Docling converter per worker thread, on first use.
 
     Docling uses CUDA when PyTorch sees a GPU, and falls back to CPU.
-    Worker threads are kept alive in the shared pool, so each thread loads
+    Worker threads are kept alive in their pool, so each thread loads
     its model once for the life of the process.
     """
     converter = getattr(_CONVERTER_LOCAL, "converter", None)
@@ -414,7 +416,7 @@ def process_pages(
             if on_page_done is not None:
                 on_page_done()
         return results
-    pool = get_ocr_executor(workers)
+    pool = get_ocr_executor(workers, name="telegram")
     futures = {
         pool.submit(process_page, number, path, context): index
         for index, (number, path) in enumerate(tasks)

@@ -1,19 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1320" viewBox="0 0 1200 1320" font-family="Arial, Helvetica, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1480" viewBox="0 0 1200 1480" font-family="Arial, Helvetica, sans-serif">
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
       <path d="M0,0 L0,6 L9,3 z" fill="#475569"/>
     </marker>
   </defs>
-  <rect width="1200" height="1320" fill="#f8fafc"/>
+  <rect width="1200" height="1480" fill="#f8fafc"/>
 
   <text x="40" y="50" font-size="30" font-weight="bold" fill="#0f172a">mkt-signal-feed — Working Features</text>
-  <text x="40" y="78" font-size="16" fill="#475569">Status on 22 Dec 2026. Green = working or unit tested. Amber = code done, live test or manual setup pending.</text>
+  <text x="40" y="78" font-size="16" fill="#475569">Status on 28 Dec 2026. Green = working or tested. Amber = code done, live test or manual setup pending.</text>
 
   <!-- Inputs -->
   <rect x="40" y="110" width="250" height="96" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
   <text x="58" y="140" font-size="17" font-weight="bold" fill="#14532d">Telegram channel</text>
   <text x="58" y="163" font-size="13" fill="#166534">Bot API (bot is admin)</text>
-  <text x="58" y="184" font-size="12" fill="#166534">Real poll works · 4 posts stored</text>
+  <text x="58" y="184" font-size="12" fill="#166534">Real poll works · forwarded posts too</text>
 
   <rect x="40" y="226" width="250" height="96" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
   <text x="58" y="256" font-size="17" font-weight="bold" fill="#78350f">X (Twitter) users</text>
@@ -47,27 +47,28 @@
   <text x="818" y="224" font-size="12.5" fill="#166534">quality gate: OpenCV + rules only, no LLM</text>
   <text x="818" y="244" font-size="12.5" fill="#166534">fallback L1 local VLM · L2 LlamaParse · L3 cloud VLM (optional)</text>
   <text x="818" y="264" font-size="12.5" fill="#166534">unresolved page → manual review queue</text>
-  <text x="818" y="286" font-size="11.5" fill="#166534">au-ppt.pdf: 48 pages parsed in 66.9s</text>
+  <text x="818" y="286" font-size="11.5" fill="#166534">pools: telegram + screener (separate workers, one model copy per worker)</text>
 
   <!-- Page pipeline detail -->
   <line x1="975" y1="298" x2="975" y2="328" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
-  <rect x="40" y="338" width="1120" height="156" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+  <rect x="40" y="338" width="1120" height="180" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
   <text x="58" y="366" font-size="17" font-weight="bold" fill="#0c4a6e">Page pipeline and quality gate</text>
   <text x="58" y="392" font-size="13" fill="#075985">PENDING → docling_standard (page PDF) → gate PASS → PARSED · saved as ocr/&lt;title&gt;.md with source front matter</text>
   <text x="58" y="416" font-size="13" fill="#075985">gate RETRY → level 1 local VLM → gate → level 2 cloud VLM → gate → still RETRY → MANUAL_REVIEW (review_queue.jsonl)</text>
   <text x="58" y="440" font-size="13" fill="#075985">gate rules: zero_characters · low_text_lines · high_visual_density_low_text · table_without_rows · empty_table_cells · dark_regions_low_text</text>
   <text x="58" y="464" font-size="13" fill="#075985">outputs: ocr/&lt;title&gt;.md · reports/&lt;channel&gt;_&lt;message_id&gt;.md · data/store/review_queue.jsonl · data/media/pages/</text>
-  <text x="58" y="484" font-size="11.5" fill="#92400e">Fallback L1/L2 code is done. It needs an endpoint and key in config.toml / .env (manual setup, not tested yet).</text>
+  <text x="58" y="486" font-size="12.5" fill="#075985">ignored short posts: OCR lines &lt; [ignored] min_lines move to data/ignored, stay out of the digest, and are not OCRed again</text>
+  <text x="58" y="508" font-size="11.5" fill="#92400e">Fallback L1/L2 code is done. It needs an endpoint and key in config.toml / .env (manual setup, not tested yet).</text>
 
   <!-- Arrow down to digest -->
-  <line x1="975" y1="494" x2="975" y2="530" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="975" y1="518" x2="975" y2="530" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
 
   <!-- Digest builder -->
   <rect x="360" y="536" width="790" height="132" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
   <text x="378" y="568" font-size="18" font-weight="bold" fill="#14532d">digest — build text from unsent posts</text>
   <text x="378" y="594" font-size="14" fill="#166534">Each item: title | description | media file name | Source: &lt;url&gt;</text>
   <text x="378" y="616" font-size="13" fill="#166534">Title and description from caption, else OCR text · cut at 4096 chars per message</text>
-  <text x="378" y="636" font-size="13" fill="#166534">digest command prints every unsent post · send takes time window and max_items</text>
+  <text x="378" y="636" font-size="13" fill="#166534">digest prints every unsent post · send takes max_items posts and max_messages messages, no time window</text>
   <text x="378" y="656" font-size="12" fill="#166534">M2 parse/filter not active yet</text>
 
   <!-- Outputs -->
@@ -78,33 +79,43 @@
   <text x="378" y="766" font-size="17" font-weight="bold" fill="#14532d">digest CLI output</text>
   <text x="378" y="790" font-size="13" fill="#166534">prints text · no send · no state change</text>
   <text x="378" y="810" font-size="13" fill="#166534">all unsent posts, newest first</text>
-  <text x="378" y="830" font-size="12" fill="#166534">Verified on real store (4 items)</text>
+  <text x="378" y="830" font-size="12" fill="#166534">Shown in the Digest report panel</text>
 
-  <rect x="720" y="736" width="430" height="110" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
-  <text x="738" y="766" font-size="17" font-weight="bold" fill="#78350f">send to Telegram channel</text>
-  <text x="738" y="790" font-size="13" fill="#92400e">saves digests + sent_items · second run sends nothing</text>
-  <text x="738" y="810" font-size="13" fill="#92400e">Code + fake-server e2e test done</text>
-  <text x="738" y="830" font-size="12" fill="#92400e">Real send pending: set target_chat to @username, bot admin</text>
+  <rect x="720" y="736" width="430" height="110" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <text x="738" y="766" font-size="17" font-weight="bold" fill="#14532d">send to Telegram channel</text>
+  <text x="738" y="790" font-size="13" fill="#166534">saves digests + sent_items · second run sends nothing</text>
+  <text x="738" y="810" font-size="13" fill="#166534">target_chat: @username, numeric id, or source</text>
+  <text x="738" y="830" font-size="12" fill="#166534">Real send works to the source channel · fake-server e2e passes</text>
+
+  <!-- Run loop and dashboard -->
+  <rect x="40" y="862" width="1120" height="192" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <text x="58" y="890" font-size="17" font-weight="bold" fill="#14532d">run — poll loop, process worker, and rich dashboard</text>
+  <text x="58" y="914" font-size="13" fill="#166534">Poll loop every schedule.poll_interval_seconds (60 s): getUpdates, save new posts, show the new titles. Forwarded posts are fetched like any channel post.</text>
+  <text x="58" y="936" font-size="13" fill="#166534">Process worker thread: Telegram OCR → ignored rule → digest → send. A new post or a finished OCR run sends right away; digest_interval_minutes is the fallback.</text>
+  <text x="58" y="958" font-size="13" fill="#166534">Startup burst sends the whole unsent backlog: each send takes max_items posts and max_messages messages. No time window, so old unsent posts are sent too.</text>
+  <text x="58" y="980" font-size="13" fill="#166534">target_chat = source uses the post's channel id. This works for a private channel with no username.</text>
+  <text x="58" y="1002" font-size="13" fill="#166534">Rich dashboard panels: Telegram · Screener download · OCR pipeline · Digest report · Send digest. Latest new title and ignored posts stay visible.</text>
+  <text x="58" y="1024" font-size="13" fill="#166534">Each ignored short post shows its line count vs min_lines. Ignored posts stay out of the digest. Rich UI picture: docs/dashboard-ui.svg</text>
 
   <!-- Stock data downloader lane -->
-  <rect x="40" y="870" width="1120" height="212" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
-  <text x="58" y="900" font-size="17" font-weight="bold" fill="#14532d">Stock data downloader (download / run)</text>
-  <text x="58" y="924" font-size="13" fill="#166534">Stock list from config/stocks.csv or Markdown · company names and Screener URLs · dedupe · unresolved names logged</text>
-  <text x="58" y="946" font-size="13" fill="#166534">Four types: announcements (static rules, exclusions then inclusions, default SKIP) · investor presentations · concall transcripts · shareholding patterns</text>
-  <text x="58" y="968" font-size="13" fill="#166534">Batches of 5 companies in parallel (bounded) · company failure isolated · retries + throttle · no CAPTCHA bypass</text>
-  <text x="58" y="990" font-size="13" fill="#166534">Files: data/company/&lt;Stock_Name&gt;/{Stock_Name}_{type}_{original_file}.{ext} · same bytes = existing · changed version keeps __hash8 suffix</text>
-  <text x="58" y="1012" font-size="13" fill="#166534">Log: logs/batch-job-status.log (append-only JSONL) · batch start/complete, stock, type, status, downloaded, skipped, reason</text>
-  <text x="58" y="1034" font-size="13" fill="#166534">download repeats every 60 min with no overlap · run polls Telegram/X every 60 s and starts the download scheduler in parallel</text>
-  <text x="58" y="1058" font-size="12" fill="#92400e">Unit tests pass (42 total). Live Screener download and live run loop are not tested yet.</text>
+  <rect x="40" y="1068" width="1120" height="212" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <text x="58" y="1098" font-size="17" font-weight="bold" fill="#14532d">Stock data downloader (download / run)</text>
+  <text x="58" y="1122" font-size="13" fill="#166534">Stock list from config/stocks.csv or Markdown · company names and Screener URLs · dedupe · unresolved names logged</text>
+  <text x="58" y="1144" font-size="13" fill="#166534">Four types: announcements (static rules, exclusions then inclusions, default SKIP) · investor presentations · concall transcripts · shareholding patterns</text>
+  <text x="58" y="1166" font-size="13" fill="#166534">Batches of 5 companies in parallel (bounded) · company failure isolated · retries + throttle · no CAPTCHA bypass</text>
+  <text x="58" y="1188" font-size="13" fill="#166534">Files: data/screener/company/&lt;Stock_Name&gt;/{Stock_Name}_{type}_{original_file}.{ext} · same bytes = existing · changed version keeps __hash8 suffix</text>
+  <text x="58" y="1210" font-size="13" fill="#166534">Company OCR runs on the screener pool · Telegram OCR runs on the telegram pool · separate pools, so Screener load does not block Telegram posts</text>
+  <text x="58" y="1232" font-size="13" fill="#166534">Log: logs/batch-job-status.log (append-only JSONL) · download repeats every 60 min with no overlap · run starts it in parallel with the poll loop</text>
+  <text x="58" y="1256" font-size="12" fill="#166534">Unit tests pass (49 total) · poll, send, and run fake-server e2e tests pass · live Screener download and live run loop are tested</text>
 
   <!-- Foundations bar -->
-  <rect x="40" y="1100" width="1120" height="90" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
-  <text x="58" y="1128" font-size="17" font-weight="bold" fill="#0c4a6e">Foundations in place</text>
-  <text x="58" y="1152" font-size="13" fill="#075985">Layered code (controller / service / source / client / persistence) · small files · logging to stderr + data/signalfeed.log · config.toml + .env</text>
-  <text x="58" y="1174" font-size="13" fill="#075985">Secret guardrail before LLM · git pre-commit + pre-push hooks block plain secrets · 42 unit tests + au-ppt integration test (48 pages) pass</text>
+  <rect x="40" y="1292" width="1120" height="88" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+  <text x="58" y="1320" font-size="17" font-weight="bold" fill="#0c4a6e">Foundations in place</text>
+  <text x="58" y="1344" font-size="13" fill="#075985">Layered code (controller / service / source / client / persistence) · small files · logging to stderr + data/signalfeed.log · config.toml + .env</text>
+  <text x="58" y="1366" font-size="13" fill="#075985">Secret guardrail before LLM · git pre-commit + pre-push hooks block plain secrets · 49 unit tests + poll/send/run e2e tests + au-ppt OCR test pass</text>
 
   <!-- Planned -->
-  <rect x="40" y="1206" width="1120" height="64" rx="12" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
-  <text x="58" y="1232" font-size="17" font-weight="bold" fill="#334155">Next — planned</text>
-  <text x="58" y="1256" font-size="13" fill="#475569">M4 run schedule + digest send + retry · M5 vector DB + RAG + stock search · M6 LLM digest + stock analysis · M7 mobile app · M8 real X test · M9 SOPS secrets</text>
+  <rect x="40" y="1394" width="1120" height="64" rx="12" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
+  <text x="58" y="1420" font-size="17" font-weight="bold" fill="#334155">Next — planned</text>
+  <text x="58" y="1444" font-size="13" fill="#475569">M5 vector DB + RAG + stock search · M6 LLM digest + stock analysis · M7 mobile app · M8 real X test · M9 SOPS secrets</text>
 </svg>

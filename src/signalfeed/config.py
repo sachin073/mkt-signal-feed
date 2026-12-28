@@ -30,7 +30,7 @@ class TelegramConfig:
 @dataclass(frozen=True, slots=True)
 class ScheduleConfig:
     poll_interval_seconds: int = 60
-    digest_interval_minutes: int = 1440
+    digest_interval_minutes: int = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,7 +71,6 @@ class DownloadSchedulerConfig:
 class DigestConfig:
     target_chat: str = ""
     max_items: int = 10
-    window_hours: int = 24
     max_messages: int = 10
 
 
@@ -367,7 +366,7 @@ def load_config(
         schedule=ScheduleConfig(
             poll_interval_seconds=int(schedule_raw.get("poll_interval_seconds", 60)),
             digest_interval_minutes=int(
-                schedule_raw.get("digest_interval_minutes", 1440)
+                schedule_raw.get("digest_interval_minutes", 5)
             ),
         ),
         storage=StorageConfig(
@@ -376,7 +375,6 @@ def load_config(
         digest=DigestConfig(
             target_chat=str(digest_raw.get("target_chat", "")).strip(),
             max_items=int(digest_raw.get("max_items", 10)),
-            window_hours=int(digest_raw.get("window_hours", 24)),
             max_messages=int(digest_raw.get("max_messages", 10)),
         ),
         ocr=OcrConfig(

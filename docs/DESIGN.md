@@ -93,7 +93,6 @@ First version (ingestion only) creates `raw_posts` and `meta`. The other tables 
 - `exclude_keywords`: drop the post if it matches.
 - `min_score`: keep items at or above this score.
 - Score idea: watchlist ticker +3, include keyword +1, has a link +1. Exclude keyword → drop.
-- `window_hours`: only use posts from the last X hours.
 - `max_items`: maximum items in one digest.
 
 Keep the reason for each kept item, so we can see why it passed.
@@ -167,6 +166,6 @@ Run inside the uv virtual env: `uv run python -m signalfeed poll` or `uv run sig
 
 1. **Read path:** Option A, official Bot API. The bot is an admin in our own channel. You push the posts you want processed into that channel.
 2. **Scope now:** ingestion only (Goal 1). Parse, filter, digest and sender are skipped for now.
-3. **Digest timing:** not decided yet. It is configurable in `config.toml` under `[schedule]`: `digest_interval_minutes` (default 1440 = daily) and `poll_interval_seconds`.
+3. **Digest timing:** set in `config.toml` under `[schedule]`: `digest_interval_minutes` (default 5) and `poll_interval_seconds` (default 60). `run` builds and sends a digest at startup, right away when a new post is processed, and then every `digest_interval_minutes` minutes. Polling runs on its own loop, so OCR time does not delay the next poll.
 4. **Python and env:** Python 3.12+. Virtual env and package managed by `uv`. Package layout is `src/signalfeed`. Standard library only.
 5. **Tests:** minimal unit tests (positive cases only) with `unittest`, plus one end-to-end test. The end-to-end test runs `poll` twice against a local fake Bot API server and checks that 3 posts are stored once and the second poll adds 0.

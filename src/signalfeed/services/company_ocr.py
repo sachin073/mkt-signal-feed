@@ -211,7 +211,8 @@ def run_company_ocr(
             skipped += 1
             continue
         pending.append((stock, path))
-    # Split every pending file first, so all pages can share one worker pool.
+    # Split every pending file first, so all company pages share one worker
+    # pool. This pool is separate from the Telegram OCR pool.
     plans: list[tuple[str, Path, list[Path]]] = []
     split_failures: list[tuple[str, Path, str]] = []
     for stock, path in pending:
@@ -234,7 +235,7 @@ def run_company_ocr(
     if progress is not None:
         progress.start(len(pending), total_pages)  # type: ignore[attr-defined]
     workers = max(1, page_workers)
-    pool = get_ocr_executor(workers)
+    pool = get_ocr_executor(workers, name="screener")
     try:
         submitted: list[
             tuple[str, Path, list[Path], list[object]]
