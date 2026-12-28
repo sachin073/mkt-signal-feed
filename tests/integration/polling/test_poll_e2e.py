@@ -161,7 +161,8 @@ class PollEndToEndTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(first.returncode, 0, first.stderr)
-            self.assertIn("fetched 3, saved 3 new", first.stdout)
+            self.assertIn("status: polled: new posts", first.stdout)
+            self.assertIn("found: 3 posts   saved new: 3", first.stdout)
 
             second = subprocess.run(
                 command,
@@ -173,7 +174,8 @@ class PollEndToEndTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(second.returncode, 0, second.stderr)
-            self.assertIn("fetched 0, saved 0 new", second.stdout)
+            self.assertIn("status: polled: no new posts", second.stdout)
+            self.assertIn("found: 0 posts   saved new: 0", second.stdout)
 
             with Store(data_dir) as store:
                 self.assertEqual(store.count_raw_posts(), 3)

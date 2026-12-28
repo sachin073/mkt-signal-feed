@@ -1,110 +1,170 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1320" viewBox="0 0 1200 1320" font-family="Arial, Helvetica, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="700" viewBox="0 0 1200 700" font-family="Arial, Helvetica, sans-serif">
   <defs>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#e2e8f0"/>
+    </pattern>
+    <filter id="shadow" x="-12%" y="-12%" width="124%" height="138%">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
-      <path d="M0,0 L0,6 L9,3 z" fill="#475569"/>
+      <path d="M0,0 L0,6 L9,3 z" fill="#94a3b8"/>
     </marker>
+    <linearGradient id="logo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0891b2"/>
+      <stop offset="1" stop-color="#7c3aed"/>
+    </linearGradient>
   </defs>
-  <rect width="1200" height="1320" fill="#f8fafc"/>
 
-  <text x="40" y="50" font-size="30" font-weight="bold" fill="#0f172a">mkt-signal-feed — Working Features</text>
-  <text x="40" y="78" font-size="16" fill="#475569">Status on 22 Dec 2026. Green = working or unit tested. Amber = code done, live test or manual setup pending.</text>
+  <rect width="1200" height="700" fill="#f6f8fb"/>
+  <rect width="1200" height="700" fill="url(#dots)"/>
 
-  <!-- Inputs -->
-  <rect x="40" y="110" width="250" height="96" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
-  <text x="58" y="140" font-size="17" font-weight="bold" fill="#14532d">Telegram channel</text>
-  <text x="58" y="163" font-size="13" fill="#166534">Bot API (bot is admin)</text>
-  <text x="58" y="184" font-size="12" fill="#166534">Real poll works · 4 posts stored</text>
+  <!-- Header -->
+  <rect x="40" y="36" width="46" height="46" rx="12" fill="url(#logo)"/>
+  <path d="M53,66 L58,55 L64,62 L69,49 L74,59" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="102" y="62" font-size="28" font-weight="bold" fill="#0f172a">mkt-signal-feed</text>
+  <text x="102" y="84" font-size="14" fill="#64748b">One post in. Processed, digested, and sent out. Automatically.</text>
+  <rect x="940" y="44" width="220" height="32" rx="16" fill="#dcfce7" stroke="#86efac" stroke-width="1.5"/>
+  <text x="1050" y="65" font-size="12" font-weight="bold" fill="#166534" text-anchor="middle">WORKING · 28 DEC 2026</text>
 
-  <rect x="40" y="226" width="250" height="96" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
-  <text x="58" y="256" font-size="17" font-weight="bold" fill="#78350f">X (Twitter) users</text>
-  <text x="58" y="279" font-size="13" fill="#92400e">Official API v2 · handles in config</text>
-  <text x="58" y="300" font-size="12" fill="#92400e">Code done · needs paid bearer token</text>
+  <!-- Journey label -->
+  <text x="40" y="132" font-size="11.5" font-weight="bold" letter-spacing="1.6" fill="#64748b">THE JOURNEY OF ONE POST</text>
+  <rect x="272" y="115" width="336" height="24" rx="12" fill="#eef2ff" stroke="#c7d2fe" stroke-width="1"/>
+  <text x="284" y="131" font-size="10.5" fill="#4338ca">sample: PIDILITE IN FOCUS · photo · 13 OCR lines</text>
 
-  <!-- Poll -->
-  <line x1="290" y1="158" x2="340" y2="188" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
-  <line x1="290" y1="274" x2="340" y2="244" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
-  <rect x="350" y="160" width="155" height="112" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
-  <text x="368" y="190" font-size="18" font-weight="bold" fill="#14532d">poll</text>
-  <text x="368" y="214" font-size="13" fill="#166534">fetch new posts</text>
-  <text x="368" y="234" font-size="13" fill="#166534">one line per source</text>
-  <text x="368" y="254" font-size="12" fill="#166534">uses saved offset</text>
+  <!-- Card 1: FETCH -->
+  <rect x="40" y="150" width="196" height="300" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="40" y="150" width="196" height="44" rx="16" fill="#cffafe"/>
+  <rect x="40" y="176" width="196" height="18" fill="#cffafe"/>
+  <circle cx="64" cy="172" r="13" fill="#0891b2"/>
+  <text x="64" y="176" font-size="10.5" font-weight="bold" fill="#ffffff" text-anchor="middle">01</text>
+  <text x="86" y="177" font-size="13" font-weight="bold" letter-spacing="1.2" fill="#0e7490">FETCH</text>
+  <rect x="64" y="212" width="148" height="96" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+  <circle cx="79" cy="234" r="3" fill="#0891b2"/>
+  <text x="88" y="238" font-size="10.5" font-family="Menlo, Consolas, monospace" fill="#334155">getUpdates ✓</text>
+  <circle cx="79" cy="256" r="3" fill="#0891b2"/>
+  <text x="88" y="260" font-size="10.5" font-family="Menlo, Consolas, monospace" fill="#334155">channel_post</text>
+  <circle cx="79" cy="278" r="3" fill="#0891b2"/>
+  <text x="88" y="282" font-size="10.5" font-family="Menlo, Consolas, monospace" fill="#334155">msg 13 · photo</text>
+  <circle cx="79" cy="298" r="3" fill="#10b981"/>
+  <text x="88" y="302" font-size="10.5" font-family="Menlo, Consolas, monospace" fill="#047857">forwarded ✓</text>
+  <text x="138" y="432" font-size="11" fill="#64748b" text-anchor="middle">Bot API · offset saved</text>
 
-  <!-- File store -->
-  <line x1="505" y1="216" x2="555" y2="216" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
-  <rect x="565" y="160" width="175" height="112" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
-  <text x="583" y="190" font-size="18" font-weight="bold" fill="#14532d">raw_posts</text>
-  <text x="583" y="214" font-size="13" fill="#166534">file store (JSONL)</text>
-  <text x="583" y="234" font-size="13" fill="#166534">drop duplicates</text>
-  <text x="583" y="254" font-size="12" fill="#166534">text + media + source</text>
+  <!-- Arrow 1 -->
+  <line x1="240" y1="300" x2="267" y2="300" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
 
-  <!-- OCR -->
-  <line x1="740" y1="216" x2="790" y2="216" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
-  <rect x="800" y="110" width="360" height="188" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
-  <text x="818" y="140" font-size="18" font-weight="bold" fill="#14532d">ocr — page by page</text>
-  <text x="818" y="164" font-size="12.5" fill="#166534">PDF split to page PDFs · pages run in parallel</text>
-  <text x="818" y="184" font-size="12.5" fill="#166534">Docling + RapidOCR · Markdown + front matter</text>
-  <text x="818" y="204" font-size="12.5" fill="#166534">per-page report · gate reply after each step</text>
-  <text x="818" y="224" font-size="12.5" fill="#166534">quality gate: OpenCV + rules only, no LLM</text>
-  <text x="818" y="244" font-size="12.5" fill="#166534">fallback L1 local VLM · L2 LlamaParse · L3 cloud VLM (optional)</text>
-  <text x="818" y="264" font-size="12.5" fill="#166534">unresolved page → manual review queue</text>
-  <text x="818" y="286" font-size="11.5" fill="#166534">au-ppt.pdf: 48 pages parsed in 66.9s</text>
+  <!-- Card 2: STORE -->
+  <rect x="271" y="150" width="196" height="300" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="271" y="150" width="196" height="44" rx="16" fill="#e2e8f0"/>
+  <rect x="271" y="176" width="196" height="18" fill="#e2e8f0"/>
+  <circle cx="295" cy="172" r="13" fill="#475569"/>
+  <text x="295" y="176" font-size="10.5" font-weight="bold" fill="#ffffff" text-anchor="middle">02</text>
+  <text x="317" y="177" font-size="13" font-weight="bold" letter-spacing="1.2" fill="#334155">STORE</text>
+  <rect x="295" y="214" width="148" height="24" rx="6" fill="#f1f5f9" stroke="#e2e8f0"/>
+  <circle cx="307" cy="226" r="3" fill="#0891b2"/>
+  <text x="316" y="230" font-size="9.5" font-family="Menlo, Consolas, monospace" fill="#475569">channel: -100…1251</text>
+  <rect x="295" y="244" width="148" height="24" rx="6" fill="#f1f5f9" stroke="#e2e8f0"/>
+  <circle cx="307" cy="256" r="3" fill="#d97706"/>
+  <text x="316" y="260" font-size="9.5" font-family="Menlo, Consolas, monospace" fill="#475569">message_id: 13</text>
+  <rect x="295" y="274" width="148" height="24" rx="6" fill="#f1f5f9" stroke="#e2e8f0"/>
+  <circle cx="307" cy="286" r="3" fill="#7c3aed"/>
+  <text x="316" y="290" font-size="9.5" font-family="Menlo, Consolas, monospace" fill="#475569">ocr_file: …</text>
+  <rect x="295" y="324" width="148" height="28" rx="14" fill="#dcfce7" stroke="#86efac"/>
+  <text x="369" y="342" font-size="11" font-weight="bold" fill="#166534" text-anchor="middle">dedupe ✓</text>
+  <text x="369" y="432" font-size="11" fill="#64748b" text-anchor="middle">raw_posts.jsonl</text>
 
-  <!-- Page pipeline detail -->
-  <line x1="975" y1="298" x2="975" y2="328" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
-  <rect x="40" y="338" width="1120" height="156" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
-  <text x="58" y="366" font-size="17" font-weight="bold" fill="#0c4a6e">Page pipeline and quality gate</text>
-  <text x="58" y="392" font-size="13" fill="#075985">PENDING → docling_standard (page PDF) → gate PASS → PARSED · saved as ocr/&lt;title&gt;.md with source front matter</text>
-  <text x="58" y="416" font-size="13" fill="#075985">gate RETRY → level 1 local VLM → gate → level 2 cloud VLM → gate → still RETRY → MANUAL_REVIEW (review_queue.jsonl)</text>
-  <text x="58" y="440" font-size="13" fill="#075985">gate rules: zero_characters · low_text_lines · high_visual_density_low_text · table_without_rows · empty_table_cells · dark_regions_low_text</text>
-  <text x="58" y="464" font-size="13" fill="#075985">outputs: ocr/&lt;title&gt;.md · reports/&lt;channel&gt;_&lt;message_id&gt;.md · data/store/review_queue.jsonl · data/media/pages/</text>
-  <text x="58" y="484" font-size="11.5" fill="#92400e">Fallback L1/L2 code is done. It needs an endpoint and key in config.toml / .env (manual setup, not tested yet).</text>
+  <!-- Arrow 2 -->
+  <line x1="471" y1="300" x2="498" y2="300" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
 
-  <!-- Arrow down to digest -->
-  <line x1="975" y1="494" x2="975" y2="530" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <!-- Card 3: OCR -->
+  <rect x="502" y="150" width="196" height="300" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="502" y="150" width="196" height="44" rx="16" fill="#ede9fe"/>
+  <rect x="502" y="176" width="196" height="18" fill="#ede9fe"/>
+  <circle cx="526" cy="172" r="13" fill="#7c3aed"/>
+  <text x="526" y="176" font-size="10.5" font-weight="bold" fill="#ffffff" text-anchor="middle">03</text>
+  <text x="548" y="177" font-size="13" font-weight="bold" letter-spacing="1.2" fill="#6d28d9">OCR</text>
+  <rect x="520" y="212" width="82" height="112" rx="6" fill="#faf5ff" stroke="#d8b4fe" stroke-width="1.5"/>
+  <line x1="532" y1="232" x2="590" y2="232" stroke="#c4b5fd" stroke-width="2"/>
+  <line x1="532" y1="244" x2="584" y2="244" stroke="#ddd6fe" stroke-width="2"/>
+  <line x1="532" y1="256" x2="590" y2="256" stroke="#ddd6fe" stroke-width="2"/>
+  <line x1="524" y1="264" x2="598" y2="264" stroke="#8b5cf6" stroke-width="2.5"/>
+  <line x1="532" y1="278" x2="586" y2="278" stroke="#ddd6fe" stroke-width="2"/>
+  <line x1="532" y1="290" x2="590" y2="290" stroke="#ddd6fe" stroke-width="2"/>
+  <line x1="532" y1="302" x2="576" y2="302" stroke="#ddd6fe" stroke-width="2"/>
+  <rect x="612" y="216" width="46" height="20" rx="10" fill="#dcfce7" stroke="#86efac"/>
+  <text x="635" y="230" font-size="9" font-weight="bold" fill="#166534" text-anchor="middle">PASS</text>
+  <rect x="612" y="244" width="46" height="20" rx="10" fill="#fef3c7" stroke="#fcd34d"/>
+  <text x="635" y="258" font-size="9" font-weight="bold" fill="#92400e" text-anchor="middle">RETRY</text>
+  <rect x="612" y="272" width="46" height="20" rx="10" fill="#fee2e2" stroke="#fca5a5"/>
+  <text x="635" y="286" font-size="8.5" font-weight="bold" fill="#b91c1c" text-anchor="middle">REVIEW</text>
+  <text x="600" y="352" font-size="9.5" font-family="Menlo, Consolas, monospace" fill="#6d28d9" text-anchor="middle">Docling → gate → fallback</text>
+  <rect x="520" y="366" width="160" height="24" rx="12" fill="#f5f3ff" stroke="#ddd6fe"/>
+  <text x="600" y="382" font-size="10" fill="#6d28d9" text-anchor="middle">2 pools · telegram / screener</text>
+  <text x="600" y="432" font-size="11" fill="#64748b" text-anchor="middle">per-page report + gate reply</text>
 
-  <!-- Digest builder -->
-  <rect x="360" y="536" width="790" height="132" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
-  <text x="378" y="568" font-size="18" font-weight="bold" fill="#14532d">digest — build text from unsent posts</text>
-  <text x="378" y="594" font-size="14" fill="#166534">Each item: title | description | media file name | Source: &lt;url&gt;</text>
-  <text x="378" y="616" font-size="13" fill="#166534">Title and description from caption, else OCR text · cut at 4096 chars per message</text>
-  <text x="378" y="636" font-size="13" fill="#166534">digest command prints every unsent post · send takes time window and max_items</text>
-  <text x="378" y="656" font-size="12" fill="#166534">M2 parse/filter not active yet</text>
+  <!-- Arrow 3 -->
+  <line x1="702" y1="300" x2="729" y2="300" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
 
-  <!-- Outputs -->
-  <line x1="580" y1="668" x2="520" y2="726" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
-  <line x1="800" y1="668" x2="860" y2="726" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+  <!-- Card 4: DIGEST -->
+  <rect x="733" y="150" width="196" height="300" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="733" y="150" width="196" height="44" rx="16" fill="#fef3c7"/>
+  <rect x="733" y="176" width="196" height="18" fill="#fef3c7"/>
+  <circle cx="757" cy="172" r="13" fill="#d97706"/>
+  <text x="757" y="176" font-size="10.5" font-weight="bold" fill="#ffffff" text-anchor="middle">04</text>
+  <text x="779" y="177" font-size="13" font-weight="bold" letter-spacing="1.2" fill="#b45309">DIGEST</text>
+  <rect x="755" y="212" width="152" height="118" rx="12" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5"/>
+  <text x="767" y="233" font-size="9.5" font-weight="bold" font-family="Menlo, Consolas, monospace" fill="#78350f">mkt-signal-feed — 28 Dec</text>
+  <text x="767" y="252" font-size="9.5" font-family="Menlo, Consolas, monospace" fill="#92400e">1. PIDILITE IN FOCUS</text>
+  <text x="767" y="268" font-size="9" font-family="Menlo, Consolas, monospace" fill="#b45309">desc: hikes rebates</text>
+  <text x="767" y="284" font-size="9" font-family="Menlo, Consolas, monospace" fill="#b45309">[image] · Source link</text>
+  <line x1="767" y1="296" x2="895" y2="296" stroke="#fde68a" stroke-width="1"/>
+  <text x="767" y="314" font-size="9" font-family="Menlo, Consolas, monospace" fill="#92400e">1 item from 1 channel</text>
+  <text x="831" y="432" font-size="11" fill="#64748b" text-anchor="middle">max_items 10 · max_messages 10</text>
 
-  <rect x="360" y="736" width="320" height="110" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
-  <text x="378" y="766" font-size="17" font-weight="bold" fill="#14532d">digest CLI output</text>
-  <text x="378" y="790" font-size="13" fill="#166534">prints text · no send · no state change</text>
-  <text x="378" y="810" font-size="13" fill="#166534">all unsent posts, newest first</text>
-  <text x="378" y="830" font-size="12" fill="#166534">Verified on real store (4 items)</text>
+  <!-- Arrow 4 -->
+  <line x1="933" y1="300" x2="960" y2="300" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
 
-  <rect x="720" y="736" width="430" height="110" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
-  <text x="738" y="766" font-size="17" font-weight="bold" fill="#78350f">send to Telegram channel</text>
-  <text x="738" y="790" font-size="13" fill="#92400e">saves digests + sent_items · second run sends nothing</text>
-  <text x="738" y="810" font-size="13" fill="#92400e">Code + fake-server e2e test done</text>
-  <text x="738" y="830" font-size="12" fill="#92400e">Real send pending: set target_chat to @username, bot admin</text>
+  <!-- Card 5: SEND -->
+  <rect x="964" y="150" width="196" height="300" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="964" y="150" width="196" height="44" rx="16" fill="#d1fae5"/>
+  <rect x="964" y="176" width="196" height="18" fill="#d1fae5"/>
+  <circle cx="988" cy="172" r="13" fill="#059669"/>
+  <text x="988" y="176" font-size="10.5" font-weight="bold" fill="#ffffff" text-anchor="middle">05</text>
+  <text x="1010" y="177" font-size="13" font-weight="bold" letter-spacing="1.2" fill="#047857">SEND</text>
+  <path d="M996,236 L1068,218 L1034,262 L1026,246 Z" fill="#34d399" stroke="#059669" stroke-width="1.5" stroke-linejoin="round"/>
+  <line x1="1026" y1="246" x2="1068" y2="218" stroke="#059669" stroke-width="1.2"/>
+  <rect x="986" y="280" width="152" height="52" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.5"/>
+  <text x="998" y="301" font-size="11" font-weight="bold" fill="#047857">sent ✓✓</text>
+  <text x="998" y="318" font-size="8.5" font-family="Menlo, Consolas, monospace" fill="#065f46">target: source → channel</text>
+  <text x="1062" y="432" font-size="11" fill="#64748b" text-anchor="middle">saves digests + sent_items</text>
 
-  <!-- Stock data downloader lane -->
-  <rect x="40" y="870" width="1120" height="212" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
-  <text x="58" y="900" font-size="17" font-weight="bold" fill="#14532d">Stock data downloader (download / run)</text>
-  <text x="58" y="924" font-size="13" fill="#166534">Stock list from config/stocks.csv or Markdown · company names and Screener URLs · dedupe · unresolved names logged</text>
-  <text x="58" y="946" font-size="13" fill="#166534">Four types: announcements (static rules, exclusions then inclusions, default SKIP) · investor presentations · concall transcripts · shareholding patterns</text>
-  <text x="58" y="968" font-size="13" fill="#166534">Batches of 5 companies in parallel (bounded) · company failure isolated · retries + throttle · no CAPTCHA bypass</text>
-  <text x="58" y="990" font-size="13" fill="#166534">Files: data/company/&lt;Stock_Name&gt;/{Stock_Name}_{type}_{original_file}.{ext} · same bytes = existing · changed version keeps __hash8 suffix</text>
-  <text x="58" y="1012" font-size="13" fill="#166534">Log: logs/batch-job-status.log (append-only JSONL) · batch start/complete, stock, type, status, downloaded, skipped, reason</text>
-  <text x="58" y="1034" font-size="13" fill="#166534">download repeats every 60 min with no overlap · run polls Telegram/X every 60 s and starts the download scheduler in parallel</text>
-  <text x="58" y="1058" font-size="12" fill="#92400e">Unit tests pass (42 total). Live Screener download and live run loop are not tested yet.</text>
+  <!-- What is saved -->
+  <rect x="40" y="486" width="1120" height="140" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="64" y="514" font-size="11.5" font-weight="bold" letter-spacing="1.6" fill="#64748b">SAVED ON DISK</text>
 
-  <!-- Foundations bar -->
-  <rect x="40" y="1100" width="1120" height="90" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
-  <text x="58" y="1128" font-size="17" font-weight="bold" fill="#0c4a6e">Foundations in place</text>
-  <text x="58" y="1152" font-size="13" fill="#075985">Layered code (controller / service / source / client / persistence) · small files · logging to stderr + data/signalfeed.log · config.toml + .env</text>
-  <text x="58" y="1174" font-size="13" fill="#075985">Secret guardrail before LLM · git pre-commit + pre-push hooks block plain secrets · 42 unit tests + au-ppt integration test (48 pages) pass</text>
+  <rect x="64" y="530" width="256" height="72" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <circle cx="80" cy="552" r="4" fill="#0891b2"/>
+  <text x="92" y="556" font-size="10.5" font-weight="bold" fill="#0f172a">data/store/raw_posts.jsonl</text>
+  <text x="92" y="576" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">one line per post · offset</text>
+  <text x="92" y="592" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">dedupe: channel + message_id</text>
 
-  <!-- Planned -->
-  <rect x="40" y="1206" width="1120" height="64" rx="12" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
-  <text x="58" y="1232" font-size="17" font-weight="bold" fill="#334155">Next — planned</text>
-  <text x="58" y="1256" font-size="13" fill="#475569">M4 run schedule + digest send + retry · M5 vector DB + RAG + stock search · M6 LLM digest + stock analysis · M7 mobile app · M8 real X test · M9 SOPS secrets</text>
+  <rect x="334" y="530" width="256" height="72" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <circle cx="350" cy="552" r="4" fill="#7c3aed"/>
+  <text x="362" y="556" font-size="10.5" font-weight="bold" fill="#0f172a">ocr/&lt;name&gt;.md | .txt</text>
+  <text x="362" y="576" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">per-page report + gate reply</text>
+  <text x="362" y="592" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">review items for weak pages</text>
+
+  <rect x="604" y="530" width="256" height="72" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <circle cx="620" cy="552" r="4" fill="#d97706"/>
+  <text x="632" y="556" font-size="10.5" font-weight="bold" fill="#0f172a">digests + sent_items</text>
+  <text x="632" y="576" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">max 10 items · max 10 messages</text>
+  <text x="632" y="592" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">short posts → data/ignored</text>
+
+  <rect x="874" y="530" width="262" height="72" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <circle cx="890" cy="552" r="4" fill="#059669"/>
+  <text x="902" y="556" font-size="10.5" font-weight="bold" fill="#0f172a">two OCR pools</text>
+  <text x="902" y="576" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">telegram lane · screener lane</text>
+  <text x="902" y="592" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">no lane blocks the other</text>
+
+  <!-- Footer -->
+  <text x="40" y="664" font-size="12" fill="#94a3b8">Next: vector DB + RAG · LLM digest · mobile app · real X test</text>
 </svg>

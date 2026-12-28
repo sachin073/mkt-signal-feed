@@ -149,8 +149,7 @@ class SendEndToEndTest(unittest.TestCase):
                 f'data_dir = "{data_dir.as_posix()}"\n\n'
                 "[digest]\n"
                 'target_chat = "@digest_target"\n'
-                "max_items = 10\n"
-                "window_hours = 876000\n",
+                "max_items = 10\n",
                 encoding="utf-8",
             )
             (tmp_path / ".env").write_text(
@@ -181,11 +180,14 @@ class SendEndToEndTest(unittest.TestCase):
 
             polled = run("poll")
             self.assertEqual(polled.returncode, 0, polled.stderr)
-            self.assertIn("fetched 3, saved 3 new", polled.stdout)
+            self.assertIn("status: polled: new posts", polled.stdout)
+            self.assertIn("found: 3 posts   saved new: 3", polled.stdout)
 
             first = run("send")
             self.assertEqual(first.returncode, 0, first.stderr)
-            self.assertIn("send done: sent 3 items in 1 message(s)", first.stdout)
+            self.assertIn("status: sent", first.stdout)
+            self.assertIn("items: 3", first.stdout)
+            self.assertIn("messages: 1", first.stdout)
             self.assertEqual(len(server.messages), 2)
             sent = server.messages[0]
             self.assertEqual(sent["chat_id"], "@digest_target")
@@ -202,7 +204,7 @@ class SendEndToEndTest(unittest.TestCase):
 
             second = run("send")
             self.assertEqual(second.returncode, 0, second.stderr)
-            self.assertIn("send done: nothing new", second.stdout)
+            self.assertIn("status: nothing new", second.stdout)
             self.assertEqual(len(server.messages), 2)
 
             with Store(data_dir) as store:

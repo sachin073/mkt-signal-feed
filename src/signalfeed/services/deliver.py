@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from signalfeed.config import ConfigError, DigestConfig
 from signalfeed.models import RawPost, utc_now
@@ -16,6 +17,7 @@ from signalfeed.services.digest import (
 )
 
 logger = logging.getLogger(__name__)
+SOURCE_CHAT = "source"
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,23 +36,36 @@ def select_unsent_posts(
 ) -> list[RawPost]:
     """Return newest posts that were not sent before.
 
-    With all_posts=True, skip the time window and the max_items limit,
-    so every unsent post in the store is returned.
+    There is no time window, so old unsent posts are included too.
+    With all_posts=True, skip the max_items limit, so every unsent post
+    in the store is returned.
     """
-    now = now or utc_now()
-    cutoff = now - timedelta(hours=digest_config.window_hours)
     sent = store.list_sent_keys()
     posts = [
         post
         for post in store.list_raw_posts()
-        if not post.ignored
-        and post_key(post) not in sent
-        and (all_posts or post.posted_at >= cutoff)
+        if not post.ignored and post_key(post) not in sent
     ]
     posts.sort(key=lambda post: (post.posted_at, post.message_id), reverse=True)
     if all_posts:
         return posts
     return posts[: digest_config.max_items]
+
+
+def resolve_target_chat(target: str, posts: Sequence[RawPost]) -> str:
+    """Turn target_chat="source" into the channel id of the posts.
+
+    Telegram accepts only @username or a numeric id. A private channel has
+    no username, so "source" takes the channel id from the first post.
+    Any other value is returned as it is.
+    """
+    if target.strip().lower() != SOURCE_CHAT:
+        return target
+    for post in posts:
+        channel = post.channel.strip()
+        if channel:
+            return channel
+    return ""
 
 
 def send_processing_reply(
@@ -90,8 +105,9 @@ def send_digest(
     now = now or utc_now()
     if not digest_config.target_chat.strip():
         raise ConfigError(
-            "digest.target_chat is not set in config.toml. "
-            "Set the target channel, for example @my_digest_channel."
+            "digest.target_chat is not set in config.toml. Set the target "
+            "channel to @my_digest_channel, a numeric id like -100..., "
+            'or "source" for the source channel.'
         )
     posts = select_unsent_posts(store, digest_config, now=now)
     if not posts:
@@ -103,24 +119,28 @@ def send_digest(
         posts, now=now, max_messages=limit, reports=reports
     )
     sent_posts = [post for message in messages for post in message.posts]
+    target_chat = resolve_target_chat(digest_config.target_chat, sent_posts)
+    if not target_chat:
+        raise ConfigError(
+            'digest.target_chat is "source", but the posts have no '
+            "channel id. Use @my_digest_channel or a numeric id instead."
+        )
     for index, message in enumerate(messages, start=1):
         logger.info(
             "send: message %d/%d to %s (%d chars)",
             index,
             len(messages),
-            digest_config.target_chat,
+            target_chat,
             len(message.text),
         )
-        client.send_message(digest_config.target_chat, message.text)  # type: ignore[attr-defined]
+        client.send_message(target_chat, message.text)  # type: ignore[attr-defined]
     body = "\n\n".join(message.text for message in messages)
     digest_id = store.record_digest(
         body,
         [(post.channel, str(post.message_id)) for post in sent_posts],
         sent_at=now,
     )
-    send_processing_reply(
-        client, digest_config.target_chat, sent_posts, reports
-    )
+    send_processing_reply(client, target_chat, sent_posts, reports)
     skipped = len(posts) - len(sent_posts)
     if skipped > 0:
         logger.info(

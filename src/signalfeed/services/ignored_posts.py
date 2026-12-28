@@ -10,6 +10,7 @@ from pathlib import Path
 from signalfeed.config import IgnoredConfig
 from signalfeed.models import RawPost, utc_now
 from signalfeed.persistence.store import Store
+from signalfeed.services.deliver import SOURCE_CHAT
 from signalfeed.services.digest import source_url
 
 logger = logging.getLogger(__name__)
@@ -23,6 +24,7 @@ class IgnoreResult:
     moved: int
     flagged: int
     total_ignored: int
+    details: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +116,7 @@ def apply_ignore_rule(store: Store, config: IgnoredConfig) -> IgnoreResult:
     }
     moved = 0
     flagged = 0
+    details: list[str] = []
     for post in store.list_raw_posts():
         if post.ignored or post.source != "telegram":
             continue
@@ -129,6 +132,10 @@ def apply_ignore_rule(store: Store, config: IgnoredConfig) -> IgnoreResult:
         if target is None:
             continue
         moved += 1
+        title = _header_line(text) or f"{post.channel} {post.message_id}"
+        details.append(
+            f"{title} (post {post.message_id}: {lines} lines < {config.min_lines})"
+        )
         keyword = match_keyword(text, config.keywords)
         if keyword:
             flagged += 1
@@ -144,7 +151,12 @@ def apply_ignore_rule(store: Store, config: IgnoredConfig) -> IgnoreResult:
             flagged,
             len(records),
         )
-    return IgnoreResult(moved=moved, flagged=flagged, total_ignored=len(records))
+    return IgnoreResult(
+        moved=moved,
+        flagged=flagged,
+        total_ignored=len(records),
+        details=tuple(details),
+    )
 
 
 def _header_message(record: dict[str, object]) -> str:
@@ -169,9 +181,12 @@ def send_ignored_headers(
     """Send unsent flagged headers to ignored.target_chat.
 
     Only records with a keyword are sent. Other ignored files stay local.
+    With target_chat="source", each header goes to the channel of its post.
     """
-    if not config.enabled or not config.target_chat.strip():
+    target = config.target_chat.strip()
+    if not config.enabled or not target:
         return IgnoredSendResult(0, 0)
+    use_source = target.lower() == SOURCE_CHAT
     index_path = config.data_dir / INDEX_NAME
     records = _load_index(index_path)
     sent_at = utc_now().isoformat()
@@ -180,8 +195,15 @@ def send_ignored_headers(
     for record in records:
         if not record.get("keyword") or record.get("sent_at"):
             continue
+        chat = (
+            str(record.get("channel", "")).strip()
+            if use_source
+            else target
+        )
+        if not chat:
+            continue
         client.send_message(  # type: ignore[attr-defined]
-            config.target_chat, _header_message(record)
+            chat, _header_message(record)
         )
         record["sent_at"] = sent_at
         items += 1
@@ -191,6 +213,6 @@ def send_ignored_headers(
         logger.info(
             "ignored send: sent %d header(s) to %s",
             items,
-            config.target_chat,
+            target,
         )
     return IgnoredSendResult(items=items, messages=items)
