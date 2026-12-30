@@ -7,7 +7,7 @@
   <rect width="1200" height="1320" fill="#f8fafc"/>
 
   <text x="40" y="50" font-size="30" font-weight="bold" fill="#0f172a">mkt-signal-feed — Working Features</text>
-  <text x="40" y="78" font-size="16" fill="#475569">Status on 22 Dec 2026. Green = working or unit tested. Amber = code done, live test or manual setup pending.</text>
+  <text x="40" y="78" font-size="16" fill="#475569">Status on 30 Dec 2026. Green = working or unit tested. Amber = code done, live test or manual setup pending.</text>
 
   <!-- Inputs -->
   <rect x="40" y="110" width="250" height="96" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
@@ -44,7 +44,7 @@
   <text x="818" y="164" font-size="12.5" fill="#166534">PDF split to page PDFs · pages run in parallel</text>
   <text x="818" y="184" font-size="12.5" fill="#166534">Docling + RapidOCR · Markdown + front matter</text>
   <text x="818" y="204" font-size="12.5" fill="#166534">per-page report · gate reply after each step</text>
-  <text x="818" y="224" font-size="12.5" fill="#166534">quality gate: OpenCV + rules only, no LLM</text>
+  <text x="818" y="224" font-size="12.5" fill="#166534">quality gate: investor_presentation only by default · no LLM</text>
   <text x="818" y="244" font-size="12.5" fill="#166534">fallback L1 local VLM · L2 LlamaParse · L3 cloud VLM (optional)</text>
   <text x="818" y="264" font-size="12.5" fill="#166534">unresolved page → manual review queue</text>
   <text x="818" y="286" font-size="11.5" fill="#166534">au-ppt.pdf: 48 pages parsed in 66.9s</text>
@@ -54,8 +54,8 @@
   <rect x="40" y="338" width="1120" height="156" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
   <text x="58" y="366" font-size="17" font-weight="bold" fill="#0c4a6e">Page pipeline and quality gate</text>
   <text x="58" y="392" font-size="13" fill="#075985">PENDING → docling_standard (page PDF) → gate PASS → PARSED · saved as ocr/&lt;title&gt;.md with source front matter</text>
-  <text x="58" y="416" font-size="13" fill="#075985">gate RETRY → level 1 local VLM → gate → level 2 cloud VLM → gate → still RETRY → MANUAL_REVIEW (review_queue.jsonl)</text>
-  <text x="58" y="440" font-size="13" fill="#075985">gate rules: zero_characters · low_words · high_visual_density_low_text · dark_regions_low_text</text>
+  <text x="58" y="416" font-size="13" fill="#075985">gate RETRY → L1 local VLM → L2 LlamaParse → L3 cloud VLM → gate → still RETRY → MANUAL_REVIEW (review_queue.jsonl)</text>
+  <text x="58" y="440" font-size="13" fill="#075985">gate rules: low_words (&lt;100 words; skip first/last page) · zero_characters · high_visual_density_low_text · dark_regions_low_text</text>
   <text x="58" y="464" font-size="13" fill="#075985">outputs: ocr/&lt;title&gt;.md · reports/&lt;channel&gt;_&lt;message_id&gt;.md · data/store/review_queue.jsonl · data/media/pages/</text>
   <text x="58" y="484" font-size="11.5" fill="#92400e">Fallback L1/L2 code is done. It needs an endpoint and key in config.toml / .env (manual setup, not tested yet).</text>
 
@@ -92,16 +92,16 @@
   <text x="58" y="924" font-size="13" fill="#166534">Stock list from config/stocks.csv or Markdown · company names and Screener URLs · dedupe · unresolved names logged</text>
   <text x="58" y="946" font-size="13" fill="#166534">Four types: announcements (static rules, exclusions then inclusions, default SKIP) · investor presentations · concall transcripts · shareholding patterns</text>
   <text x="58" y="968" font-size="13" fill="#166534">Batches of 5 companies in parallel (bounded) · company failure isolated · retries + throttle · no CAPTCHA bypass</text>
-  <text x="58" y="990" font-size="13" fill="#166534">Files: data/company/&lt;Stock_Name&gt;/{Stock_Name}_{type}_{original_file}.{ext} · same bytes = existing · changed version keeps __hash8 suffix</text>
+  <text x="58" y="990" font-size="13" fill="#166534">Files: data/screener/company/&lt;Stock_Name&gt;/{Stock_Name}_{type}_{original_file}.{ext} · same bytes = existing · changed version keeps __hash8 suffix</text>
   <text x="58" y="1012" font-size="13" fill="#166534">Log: logs/batch-job-status.log (append-only JSONL) · batch start/complete, stock, type, status, downloaded, skipped, reason</text>
-  <text x="58" y="1034" font-size="13" fill="#166534">download repeats every 60 min with no overlap · run polls Telegram/X every 60 s and starts the download scheduler in parallel</text>
-  <text x="58" y="1058" font-size="12" fill="#92400e">Unit tests pass (42 total). Live Screener download and live run loop are not tested yet.</text>
+  <text x="58" y="1034" font-size="13" fill="#166534">download repeats every 60 min with no overlap · dashboard shows live downloaded count and per-file OCR failed pages</text>
+  <text x="58" y="1058" font-size="12" fill="#92400e">56 unit tests pass. Live Screener download and live run loop are not tested yet.</text>
 
   <!-- Foundations bar -->
   <rect x="40" y="1100" width="1120" height="90" rx="12" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
   <text x="58" y="1128" font-size="17" font-weight="bold" fill="#0c4a6e">Foundations in place</text>
   <text x="58" y="1152" font-size="13" fill="#075985">Layered code (controller / service / source / client / persistence) · small files · logging to stderr + data/signalfeed.log · config.toml + .env</text>
-  <text x="58" y="1174" font-size="13" fill="#075985">Secret guardrail before LLM · git pre-commit + pre-push hooks block plain secrets · 42 unit tests + au-ppt integration test (48 pages) pass</text>
+  <text x="58" y="1174" font-size="13" fill="#075985">Secret guardrail before LLM · git pre-commit + pre-push hooks block plain secrets · 56 unit tests + au-ppt integration test (48 pages) pass</text>
 
   <!-- Planned -->
   <rect x="40" y="1206" width="1120" height="64" rx="12" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>

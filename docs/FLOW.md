@@ -31,7 +31,7 @@ Run the steps in this order: `poll`, then `ocr`, then `send`. `digest` is for lo
    - `DocumentConverter` with a PDF pipeline. Layout and table models use the GPU when PyTorch sees one (`AcceleratorDevice.AUTO`), and fall back to CPU when not.
    - RapidOCR on onnxruntime reads text from images and scanned PDF pages.
    - The converter is built once per worker thread. Models load on first use. The first run downloads the models (about 0.5 GB or more) to the user cache. Later runs use the cache.
-   - Each page gets a final state: `PARSED`, `EMPTY` (blank page or no text found), `FAILED`, or `MANUAL_REVIEW` (still unresolved after the fallbacks). The post report is saved in `data/store/reports/<channel>_<message_id>.md` with one line per page, and every step shows its quality gate reply (`gate: PASS`, `gate: RETRY [rules]`, `gate: BLANK`, `gate: off`, or `gate: unavailable`).
+   - Each page gets a final state: `PARSED`, `EMPTY` (blank page or no text found), `FAILED`, or `MANUAL_REVIEW` (still unresolved after the fallbacks). The post report is saved in `data/store/reports/<channel>_<message_id>.md` with one line per page, and every step shows its quality gate reply (`gate: PASS`, `gate: RETRY [rules]`, `gate: BLANK`, `gate: off`, or `gate: unavailable`). Company OCR progress shows file and page bars and one line per finished file with its failed page count (pages that did not end as `PARSED`).
    - **Quality gate (zero-LLM):** runs only for document types in `[ocr.quality] doc_types` (default `["investor_presentation"]`); other files get `gate: off`. After each extraction step, OpenCV measures the page image (dark and white pixel ratio, connected components, text-like regions, large graphic regions) and the text (characters, words, figure placeholders). Rules: fewer than `min_words` words (skipped on the first and last page of a file), zero characters, high dark pixel ratio with few words, large dark graphic region with almost no text. Thresholds live in `[ocr.quality]`. A blank page (no text, almost no dark pixels) is `EMPTY`. The gate is an extraction-completeness check only. It does not check meaning.
    - **First fallback (local VLM):** when `[ocr.fallback_local] enabled = true`, a page that fails the gate is sent (page image + Docling text + JSON prompt) to an OpenAI-compatible local endpoint (for example Ollama with Granite Vision). The gate runs again on the reply.
    - **Middle fallback (LlamaParse):** when local did not resolve the page and `[ocr.fallback_llamaparse] enabled = true`, the page file is uploaded to LlamaParse. The job is polled until it finishes, and the Markdown reply goes through the gate again. The API key comes from `.env` (`api_key_env`, default `LLAMA_CLOUD_API_KEY`).
@@ -78,6 +78,8 @@ Each item is one line with four fields: title | description | media file name | 
 - Media label: `[image]` for photos, `[PDF] <file name>` for PDF files, `[file] <file name>` for other documents. Left out for text posts.
 - Source link: `https://t.me/<username>/<message_id>` for `@username` channels, or `https://t.me/c/<id>/<message_id>` for numeric channel ids. Shown as `Source: <url>`.
 
+For a PDF item, a short parsing report is added under the item: `OCR: passed (N pages)` when every page is `PARSED`, else `OCR: N pages, K with issues` and up to 5 lines like `page 3: MANUAL_REVIEW (gate: RETRY [low_words])`, then `+N more page(s) with issues`.
+
 Footer: `N items from M channels` (M = count of different channels in that message).
 
 Size limit: each Telegram message is at most 4096 characters. When a message is full, the builder starts a new message with the same header and continues the numbering. The footer reserve is 48 characters. A single item longer than the limit is cut with `...`.
@@ -99,4 +101,4 @@ Because `sent_items` is saved, a second `send` with no new posts sends nothing.
 - `target_chat` must be `@username` or a numeric id. A channel title does not work.
 - If a post has a caption, OCR text is saved but not shown in the digest.
 - Edited or deleted posts are not handled yet.
-- `run` (poll and send on a schedule) is not built yet. Run `poll`, `ocr`, `send` by hand for now.
+- `run` polls Telegram/X, runs OCR, builds and sends the digest, and runs the stock download scheduler in parallel when `[stocks] enabled = true`.

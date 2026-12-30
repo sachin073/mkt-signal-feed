@@ -7,7 +7,7 @@
   <rect width="1200" height="1260" fill="#f8fafc"/>
 
   <text x="40" y="50" font-size="30" font-weight="bold" fill="#0f172a">mkt-signal-feed — Stock Data Downloader</text>
-  <text x="40" y="78" font-size="16" fill="#475569">Status on 22 Dec 2026. Green = code done and unit tested. Amber = live run on real Screener still pending.</text>
+  <text x="40" y="78" font-size="16" fill="#475569">Status on 30 Dec 2026. Green = code done and unit tested. Amber = live run on real Screener still pending.</text>
 
   <!-- Inputs -->
   <rect x="40" y="110" width="340" height="126" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
@@ -94,11 +94,11 @@
   <!-- Storage -->
   <rect x="40" y="792" width="545" height="150" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
   <text x="58" y="822" font-size="17" font-weight="bold" fill="#14532d">Company file store</text>
-  <text x="58" y="848" font-size="13" fill="#166534">data/company/&lt;Stock_Name&gt;/</text>
+  <text x="58" y="848" font-size="13" fill="#166534">data/screener/company/&lt;Stock_Name&gt;/</text>
   <text x="58" y="870" font-size="13" fill="#166534">File name: {Stock_Name}_{download_type}_{original_file}.{ext}</text>
   <text x="58" y="892" font-size="13" fill="#166534">Sanitized names · extension and bytes kept · atomic write</text>
   <text x="58" y="914" font-size="13" fill="#166534">Same file and same bytes → existing · changed file → saved as __hash8 version</text>
-  <text x="58" y="934" font-size="12" fill="#166534">Look-back window and existing files limit duplicate downloads.</text>
+  <text x="58" y="934" font-size="12" fill="#166534">Dashboard shows live downloaded count · look-back window limits duplicates.</text>
 
   <!-- Logs -->
   <rect x="615" y="792" width="545" height="150" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
@@ -114,12 +114,12 @@
   <text x="58" y="1002" font-size="17" font-weight="bold" fill="#14532d">Parallel with Telegram/X poll (signalfeed run)</text>
   <text x="58" y="1028" font-size="13" fill="#166534">PollScheduler runs poll every schedule.poll_interval_seconds (60 s) · skips a poll if the old poll is still running</text>
   <text x="58" y="1050" font-size="13" fill="#166534">DownloadScheduler runs in a second thread when [stocks] enabled = true · startup cycle, then every scheduler.interval_minutes (60)</text>
-  <text x="58" y="1072" font-size="13" fill="#166534">Both threads share the same process · Ctrl+C / SIGTERM asks both to stop and waits up to 10 s</text>
+  <text x="58" y="1072" font-size="13" fill="#166534">Download cycle runs company OCR too · OCR panel shows page progress and failed pages per file</text>
 
   <!-- Foundations / status -->
   <rect x="40" y="1114" width="1120" height="112" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
   <text x="58" y="1144" font-size="17" font-weight="bold" fill="#78350f">Test status and limits</text>
-  <text x="58" y="1170" font-size="13" fill="#92400e">42 unit tests pass, including stock universe, rules, company download, batch log, store, schedulers and run wiring</text>
+  <text x="58" y="1170" font-size="13" fill="#92400e">56 unit tests pass, including stock universe, rules, company download, batch log, store, schedulers and run wiring</text>
   <text x="58" y="1192" font-size="13" fill="#92400e">Live Screener download is not tested yet: real page HTML may need small parser changes</text>
   <text x="58" y="1214" font-size="12" fill="#92400e">Shareholding discovery depends on file links in page sections · look-back applies to dated announcements</text>
 </svg>
