@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
+from datetime import datetime, timedelta
 
 logger = logging.getLogger(__name__)
 
@@ -21,10 +22,12 @@ class DownloadScheduler:
         *,
         interval_minutes: int = 60,
         run_on_startup: bool = True,
+        on_next_run: Callable[[datetime | None], None] | None = None,
     ) -> None:
         self._run_cycle = run_cycle
         self._interval_seconds = max(1.0, float(interval_minutes) * 60.0)
         self._run_on_startup = run_on_startup
+        self._on_next_run = on_next_run
         self._stop_event = threading.Event()
         self._cycle_lock = threading.Lock()
         self._thread: threading.Thread | None = None
@@ -51,12 +54,21 @@ class DownloadScheduler:
         finally:
             self._cycle_lock.release()
 
+    def _notify_next_run(self) -> None:
+        if self._on_next_run is not None:
+            self._on_next_run(
+                datetime.now() + timedelta(seconds=self._interval_seconds)
+            )
+
     def _loop(self) -> None:
         if self._run_on_startup:
             self.run_cycle_once()
             if self._stop_event.is_set():
                 return
-        while not self._stop_event.wait(self._interval_seconds):
+        while not self._stop_event.is_set():
+            self._notify_next_run()
+            if self._stop_event.wait(self._interval_seconds):
+                return
             self.run_cycle_once()
 
     def start(self) -> None:
@@ -86,6 +98,7 @@ def start_download_scheduler(
     *,
     interval_minutes: int = 60,
     run_on_startup: bool = True,
+    on_next_run: Callable[[datetime | None], None] | None = None,
 ) -> DownloadScheduler:
     """Start one shared scheduler. A second call reuses the running one."""
     global _ACTIVE_SCHEDULER
@@ -96,6 +109,7 @@ def start_download_scheduler(
             run_cycle,
             interval_minutes=interval_minutes,
             run_on_startup=run_on_startup,
+            on_next_run=on_next_run,
         )
         scheduler.start()
         _ACTIVE_SCHEDULER = scheduler

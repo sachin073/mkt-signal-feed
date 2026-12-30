@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import re
 import urllib.parse
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -20,6 +19,10 @@ from signalfeed.services.announcement_rules import (
     AnnouncementRules,
     FilterDecision,
     evaluate_announcement,
+)
+from signalfeed.services.download_progress import (
+    DownloadProgressListener,
+    NullDownloadProgress,
 )
 from signalfeed.sources.screener import (
     CATEGORY_ANNOUNCEMENT,
@@ -144,9 +147,9 @@ class CompanyDownloader:
         *,
         lookback_days: int = 365,
         now: datetime | None = None,
-        on_download: Callable[[], None] | None = None,
+        listener: DownloadProgressListener | None = None,
     ) -> None:
-        self._on_download = on_download
+        self._listener = listener or NullDownloadProgress()
         self._source = source
         self._client = client
         self._rules = rules
@@ -154,8 +157,18 @@ class CompanyDownloader:
         self._status_log = status_log
         self._lookback_days = lookback_days
         self._now = now or datetime.now(timezone.utc)
+        self._listener = listener or NullDownloadProgress()
 
     def run(self, company: StockCompany, batch_number: int) -> CompanyResult:
+        self._listener.company_started(company.name)
+        try:
+            return self._run_company(company, batch_number)
+        finally:
+            self._listener.company_finished(company.name)
+
+    def _run_company(
+        self, company: StockCompany, batch_number: int
+    ) -> CompanyResult:
         try:
             page = self._source.fetch_page(company)
         except Exception as exc:
@@ -241,16 +254,18 @@ class CompanyDownloader:
                 continue
             download_type = f"announcement_{decision.rule}"
             for attachment in announcement.attachments:
+                original = build_original_name(
+                    attachment.file_name,
+                    f"{announcement.title} {announcement.category}",
+                    "",
+                    attachment.url,
+                )
+                self._listener.files_found(company.name, 1)
+                self._listener.file_started(company.name, original)
                 try:
                     data = self._client.download(attachment.url)  # type: ignore[attr-defined]
                     if not data:
                         raise ValueError("empty file")
-                    original = build_original_name(
-                        attachment.file_name,
-                        f"{announcement.title} {announcement.category}",
-                        "",
-                        attachment.url,
-                    )
                     result = self._store.save(
                         company.name,
                         download_type,
@@ -260,13 +275,15 @@ class CompanyDownloader:
                     )
                     if result.status == STATUS_DOWNLOADED:
                         downloaded += 1
-                        if self._on_download is not None:
-                            self._on_download()
                     else:
                         existing += 1
+                    self._listener.file_saved(
+                        company.name, result.status
+                    )
                 except Exception as exc:
                     message = str(exc) or type(exc).__name__
                     failed += 1
+                    self._listener.file_failed(company.name)
                     errors.append(message)
                     self._status_log.log_event(
                         batch_number,
@@ -331,17 +348,19 @@ class CompanyDownloader:
                 category, "FAILED", failed=1, reason=reason
             )
 
+        self._listener.files_found(company.name, len(documents))
         for document in documents:
+            original = build_original_name(
+                document.file_name,
+                document.title,
+                document.reporting_period,
+                document.url,
+            )
+            self._listener.file_started(company.name, original)
             try:
                 data = self._client.download(document.url)  # type: ignore[attr-defined]
                 if not data:
                     raise ValueError("empty file")
-                original = build_original_name(
-                    document.file_name,
-                    document.title,
-                    document.reporting_period,
-                    document.url,
-                )
                 result = self._store.save(
                     company.name,
                     download_type,
@@ -351,13 +370,13 @@ class CompanyDownloader:
                 )
                 if result.status == STATUS_DOWNLOADED:
                     downloaded += 1
-                    if self._on_download is not None:
-                        self._on_download()
                 else:
                     existing += 1
+                self._listener.file_saved(company.name, result.status)
             except Exception as exc:
                 message = str(exc) or type(exc).__name__
                 failed += 1
+                self._listener.file_failed(company.name)
                 errors.append(message)
                 self._status_log.log_event(
                     batch_number,

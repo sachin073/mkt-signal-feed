@@ -279,8 +279,16 @@ class Store:
         ]
 
     def posts_missing_ocr(self) -> list[RawPost]:
-        """Return media posts that have not been through OCR yet."""
-        return [post for post in self.posts_with_media() if not post.ocr_text]
+        """Return media posts that have not been through OCR yet.
+
+        Ignored posts are skipped. Their OCR file moved to the ignored
+        folder, so they must not be downloaded and extracted again.
+        """
+        return [
+            post
+            for post in self.posts_with_media()
+            if not post.ignored and not post.ocr_text
+        ]
 
     def _update_record_fields(
         self,

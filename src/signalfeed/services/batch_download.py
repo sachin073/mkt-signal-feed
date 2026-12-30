@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime
@@ -17,6 +16,10 @@ from signalfeed.services.announcement_rules import load_announcement_rules
 from signalfeed.services.company_download import (
     CompanyDownloader,
     CompanyResult,
+)
+from signalfeed.services.download_progress import (
+    DownloadProgressListener,
+    NullDownloadProgress,
 )
 from signalfeed.services.stock_universe import (
     load_stock_specs,
@@ -82,9 +85,10 @@ def run_download_cycle(
     *,
     client: object | None = None,
     now: datetime | None = None,
-    on_download: Callable[[], None] | None = None,
+    listener: DownloadProgressListener | None = None,
 ) -> CycleResult:
     """Load the stock list, resolve it, and download in batches."""
+    progress = listener or NullDownloadProgress()
     if client is None:
         client = ScreenerClient(
             stock_config.api_base,
@@ -117,11 +121,12 @@ def run_download_cycle(
         status_log,
         lookback_days=stock_config.lookback_days,
         now=now,
-        on_download=on_download,
+        listener=progress,
     )
 
     batch_size = max(1, execution.batch_size)
     batches = _chunks(companies, batch_size)
+    progress.cycle_started(len(companies), len(batches), len(unresolved))
     logger.info(
         "download cycle: %d stock(s), %d batch(es), batch size %d",
         len(companies),

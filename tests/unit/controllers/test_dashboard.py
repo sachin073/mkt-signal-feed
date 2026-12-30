@@ -24,16 +24,16 @@ class DashboardTest(unittest.TestCase):
         dashboard._console = console
         dashboard.print_once()
         output = console.export_text()
-        self.assertIn("downloaded: 3", output)
+        self.assertIn("downloaded new: 3", output)
 
     def test_download_panel_increments_downloaded(self) -> None:
         dashboard = Dashboard()
         dashboard.download_started()
-        dashboard.download_increment()
+        dashboard.file_saved("VINCOFE", "downloaded")
         console = Console(record=True, width=100)
         dashboard._console = console
         dashboard.print_once()
-        self.assertIn("downloaded: 1", console.export_text())
+        self.assertIn("downloaded new: 1", console.export_text())
 
 
 if __name__ == "__main__":

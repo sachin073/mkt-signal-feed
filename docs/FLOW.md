@@ -27,7 +27,7 @@ Run the steps in this order: `poll`, then `ocr`, then `send`. `digest` is for lo
    - The file name is `<channel>_<message_id><ext>`. The extension comes from `file_name` or `file_path`; photos default to `.jpg`.
 4. For a PDF, the file is first split into one PDF per page under `[ocr] media_dir/pages/<channel>_<message_id>/page_NNN.pdf`. Image posts are one page.
 5. Docling extracts the text from each page (`extract_document_text`):
-   - Pages run in parallel with `[ocr] page_workers` threads (default 4). For company OCR all pages of all pending files share one pool, so files do not wait for each other.
+   - Pages run in parallel with `[ocr] page_workers` threads (default 4). Telegram OCR and company OCR use separate pools. For company OCR all pages of all pending files share one pool, so files do not wait for each other. A busy Screener pool does not block Telegram OCR.
    - `DocumentConverter` with a PDF pipeline. Layout and table models use the GPU when PyTorch sees one (`AcceleratorDevice.AUTO`), and fall back to CPU when not.
    - RapidOCR on onnxruntime reads text from images and scanned PDF pages.
    - The converter is built once per worker thread. Models load on first use. The first run downloads the models (about 0.5 GB or more) to the user cache. Later runs use the cache.
@@ -55,11 +55,10 @@ Limits to know:
 
 Used by both `digest` and `send`:
 
-1. `cutoff = now (UTC) - [digest] window_hours` (default 24).
-2. Read every post from `raw_posts` in the time window.
-3. Drop posts whose key `channel:message_id` is already in `sent_items`.
-4. Sort newest first by `posted_at`, then `message_id`.
-5. Keep the first `[digest] max_items` posts (default 10).
+1. Read every post from `raw_posts`. There is no time window.
+2. Drop posts whose key `channel:message_id` is already in `sent_items`.
+3. Sort newest first by `posted_at`, then `message_id`.
+4. Keep the first `[digest] max_items` posts (default 10). For `digest` only, skip this limit.
 
 M2 filter (watchlist, keywords, score) is not applied yet.
 
@@ -86,19 +85,21 @@ Size limit: each Telegram message is at most 4096 characters. When a message is 
 
 ### 3.3 Print or send
 
-- `digest` takes every unsent post in the DB (no time window, no `max_items` limit), runs step 3.2, joins the messages with blank lines, and prints them. It does not send and does not save anything. If there are no unsent posts, it prints `digest: no new posts`. The `--dry-run` flag is accepted but does not change the output yet.
+- `digest` takes every unsent post in the DB (no `max_items` limit), runs step 3.2, joins the messages with blank lines, and prints them. It does not send and does not save anything. If there are no unsent posts, it prints `digest: no new posts`. The `--dry-run` flag is accepted but does not change the output yet.
 - `send` runs steps 3.1 and 3.2, then:
-  1. Checks `[digest] target_chat` is set. If not, it stops with a config error. Use `@channel_username` or a numeric chat id like `-100...`.
+  1. Checks `[digest] target_chat` is set. If not, it stops with a config error. Use `@channel_username`, a numeric chat id like `-100...`, or `source`. With `source`, the chat is the channel id of the first post in the batch. This works for a private channel with no username.
   2. Sends each message with the official `sendMessage` call (link preview off).
   3. Saves one row in `digests` (time, full body, item count) and one row per item in `sent_items` (`channel:message_id`, digest id, time).
   4. Prints `send done: sent N items in M message(s)`, or `send done: nothing new` when there are no new posts.
 
-Because `sent_items` is saved, a second `send` with no new posts sends nothing.
+Because `sent_items` is saved, a second `send` with no new posts sends nothing. The Digest panel in `run` uses the same selection as `send` (the `max_items` and `max_messages` limits), so the panel matches what is sent.
+
+In `run`, the poll loop fetches new posts every `poll_interval_seconds`. A worker thread then runs Telegram OCR, the digest, and send, so a slow OCR step does not delay the next poll. A new post or a finished OCR run sends right away, in the same poll cycle. With no new work, `run` tries to send every `digest_interval_minutes` minutes. The first cycle drains the whole backlog in one burst: it repeats `send` until no unsent posts are left. Each send takes up to `max_items` posts and `max_messages` messages. The dashboard shows the latest new post titles and each ignored short post with its line count and the `min_lines` limit.
 
 ## 4. Things to remember
 
 - The bot must be an admin in the source channel (to get posts) and in the target channel (to send the digest).
-- `target_chat` must be `@username` or a numeric id. A channel title does not work.
+- `target_chat` must be `@username`, a numeric id, or `source`. A channel title does not work. A private channel has no username, so use a numeric id or `source`.
 - If a post has a caption, OCR text is saved but not shown in the digest.
 - Edited or deleted posts are not handled yet.
-- `run` polls Telegram/X, runs OCR, builds and sends the digest, and runs the stock download scheduler in parallel when `[stocks] enabled = true`.
+- `run` polls Telegram/X, runs OCR, builds and sends the digest, and runs the stock download scheduler in parallel when `[stocks] enabled = true`. It stops on the first poll or download error and keeps running on a send error. Send errors show in the Send digest panel.

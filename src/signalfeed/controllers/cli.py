@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from signalfeed import __version__
@@ -28,11 +29,17 @@ from rich.panel import Panel
 
 from signalfeed.controllers.dashboard import Dashboard
 from signalfeed.logs import setup_logging
+from signalfeed.models import RawPost
 from signalfeed.persistence.store import Store
 from signalfeed.services.batch_download import run_download_cycle
 from signalfeed.services.company_ocr import run_company_ocr
 from signalfeed.services.deliver import select_unsent_posts, send_digest
-from signalfeed.services.digest import build_digest
+from signalfeed.services.digest import (
+    DigestMessage,
+    build_digest,
+    media_label,
+    title_and_description,
+)
 from signalfeed.services.download_scheduler import (
     DownloadScheduler,
     start_download_scheduler,
@@ -44,6 +51,7 @@ from signalfeed.services.ignored_posts import (
 from signalfeed.services.ingest import poll_once
 from signalfeed.services.ocr import run_ocr
 from signalfeed.services.poll_scheduler import PollScheduler
+from signalfeed.services.process_worker import ProcessWorker
 from signalfeed.sources.telegram import TelegramBotSource
 from signalfeed.sources.twitter import TwitterUserSource
 
@@ -134,9 +142,10 @@ def _make_dashboard(config: AppConfig) -> Dashboard:
     return Dashboard(pipeline=_pipeline_steps(config))
 
 
-def _poll_sources(config: AppConfig) -> tuple[int, int]:
+def _poll_sources(config: AppConfig) -> tuple[int, int, list[RawPost]]:
     total_fetched = 0
     total_saved = 0
+    new_posts: list[RawPost] = []
     with Store(config.storage.data_dir) as store:
         client = TelegramBotClient(
             config.telegram.bot_token, config.telegram.api_base
@@ -145,6 +154,7 @@ def _poll_sources(config: AppConfig) -> tuple[int, int]:
         result = poll_once(source, store)
         total_fetched += result.fetched
         total_saved += result.saved
+        new_posts.extend(result.posts)
         if config.twitter.enabled:
             twitter_client = TwitterApiClient(
                 config.twitter.bearer_token, config.twitter.api_base
@@ -158,15 +168,24 @@ def _poll_sources(config: AppConfig) -> tuple[int, int]:
             twitter_result = poll_once(twitter_source, store)
             total_fetched += twitter_result.fetched
             total_saved += twitter_result.saved
-    return total_fetched, total_saved
+            new_posts.extend(twitter_result.posts)
+    return total_fetched, total_saved, new_posts
+
+
+def _post_labels(posts: Sequence[RawPost], limit: int = 3) -> tuple[str, ...]:
+    labels: list[str] = []
+    for post in posts[:limit]:
+        title, _ = title_and_description(post)
+        labels.append(title or media_label(post) or post.channel)
+    return tuple(labels)
 
 
 def _cmd_poll(config_path: str) -> int:
     config = load_config(config_path)
     dashboard = _make_dashboard(config)
     dashboard.telegram_status("polling")
-    fetched, saved = _poll_sources(config)
-    dashboard.telegram_polled(fetched, saved)
+    fetched, saved, new_posts = _poll_sources(config)
+    dashboard.telegram_polled(fetched, saved, _post_labels(new_posts))
     dashboard.print_once()
     return 0
 
@@ -177,31 +196,40 @@ def _apply_ignore(config: AppConfig):
 
 
 def _build_digest_text(
-    config: AppConfig, max_messages: int | None = None
-) -> tuple[str, int]:
+    config: AppConfig,
+    max_messages: int | None = None,
+    *,
+    all_posts: bool = True,
+) -> tuple[str, list[DigestMessage]]:
     _apply_ignore(config)
     with Store(config.storage.data_dir) as store:
-        # Show every unsent post in the DB, no time window or item limit.
-        posts = select_unsent_posts(store, config.digest, all_posts=True)
+        # The digest command shows every unsent post in the DB.
+        # The run dashboard uses the same selection as send.
+        posts = select_unsent_posts(
+            store, config.digest, all_posts=all_posts
+        )
         reports = store.list_ocr_reports()
     limit = max_messages if max_messages else config.digest.max_messages
     messages = build_digest(posts, max_messages=limit, reports=reports)
     if not messages:
         logger.info("digest: no unsent posts")
-        return "", 0
+        return "", []
     logger.info("digest: %d unsent post(s)", len(posts))
-    return "\n\n".join(message.text for message in messages), len(messages)
+    return "\n\n".join(message.text for message in messages), messages
 
 
 def _cmd_digest(config_path: str, max_messages: int | None = None) -> int:
     config = load_config(config_path)
     dashboard = _make_dashboard(config)
     dashboard.digest_status("building")
-    text, count = _build_digest_text(config, max_messages=max_messages)
-    dashboard.digest_built(count, text)
+    text, digest_messages = _build_digest_text(config, max_messages=max_messages)
+    dashboard.digest_built(digest_messages)
     ignored = _apply_ignore(config)
     dashboard.ignored_updated(
-        ignored.moved, ignored.flagged, ignored.total_ignored
+        ignored.moved,
+        ignored.flagged,
+        ignored.total_ignored,
+        details=ignored.details,
     )
     dashboard.print_once()
     console = Console()
@@ -269,8 +297,8 @@ def _cmd_ocr(config_path: str, force: bool = False) -> int:
     config = load_config(config_path)
     dashboard = _make_dashboard(config)
     dashboard.telegram_status("polling")
-    fetched, saved = _poll_sources(config)
-    dashboard.telegram_polled(fetched, saved)
+    fetched, saved, new_posts = _poll_sources(config)
+    dashboard.telegram_polled(fetched, saved, _post_labels(new_posts))
     if not config.ocr.enabled:
         dashboard.ocr_disabled()
         dashboard.print_once()
@@ -280,7 +308,10 @@ def _cmd_ocr(config_path: str, force: bool = False) -> int:
     dashboard.telegram_ocr_finished(result)
     ignored = _apply_ignore(config)
     dashboard.ignored_updated(
-        ignored.moved, ignored.flagged, ignored.total_ignored
+        ignored.moved,
+        ignored.flagged,
+        ignored.total_ignored,
+        details=ignored.details,
     )
     company_result = _run_company_ocr(config, progress=dashboard.progress)
     dashboard.company_ocr_finished(company_result)
@@ -324,6 +355,7 @@ def _cmd_send(config_path: str, max_messages: int | None = None) -> int:
         ignored.flagged,
         ignored.total_ignored,
         ignored_result.items,
+        details=ignored.details,
     )
     dashboard.print_once()
     return 0
@@ -347,11 +379,7 @@ def _make_download_cycle(
                 config.stocks,
                 config.execution,
                 client=client,
-                on_download=(
-                    dashboard.download_increment
-                    if dashboard is not None
-                    else None
-                ),
+                listener=dashboard,
             )
         except (OSError, ScreenerError) as exc:
             if dashboard is not None:
@@ -451,6 +479,7 @@ def _cmd_download(config_path: str, once: bool = False) -> int:
         run_cycle,
         interval_minutes=config.download_scheduler.interval_minutes,
         run_on_startup=config.download_scheduler.run_on_startup,
+        on_next_run=dashboard.download_next_run,
     )
     try:
         _run_schedulers_until_stop([scheduler])
@@ -460,27 +489,93 @@ def _cmd_download(config_path: str, once: bool = False) -> int:
     return 0
 
 
-def _make_cycle_runner(
-    config_path: str, dashboard: Dashboard | None = None
-) -> Callable[[], None]:
-    """One run cycle: poll -> OCR -> digest print -> send.
+def _send_burst(config: AppConfig, dashboard: Dashboard) -> None:
+    """Send unsent posts in batches until none are left.
 
-    Digest and send run at start and then every digest_interval_minutes.
-    When dashboard is given, every step updates its panel.
+    Each send takes up to digest.max_items posts and digest.max_messages
+    messages. The leftover posts go in the next batch. When no unsent
+    posts are left, the burst stops and keeps the last digest on screen.
     """
-    next_digest_at = 0.0
+    total_items = 0
+    total_messages = 0
+    while True:
+        try:
+            text, digest_messages = _build_digest_text(
+                config, all_posts=False
+            )
+        except Exception as exc:
+            logger.error("digest failed: %s", exc)
+            dashboard.digest_failed(str(exc))
+            return
+        if not digest_messages:
+            if total_items == 0:
+                dashboard.digest_built(digest_messages)
+            return
+        dashboard.digest_built(digest_messages)
+        dashboard.send_status("sending")
+        try:
+            result = _send_now(config)
+            ignored_sent = _send_ignored(config)
+        except Exception as exc:
+            logger.error("send failed: %s", exc)
+            dashboard.send_failed(str(exc))
+            return
+        total_items += result.items
+        total_messages += result.messages
+        dashboard.send_finished(total_items, total_messages)
+        ignored = _apply_ignore(config)
+        dashboard.ignored_updated(
+            ignored.moved,
+            ignored.flagged,
+            ignored.total_ignored,
+            ignored_sent.items,
+            details=ignored.details,
+        )
+        if result.items == 0:
+            return
 
-    def run_cycle() -> None:
-        nonlocal next_digest_at
+
+def _make_poll_runner(
+    config_path: str,
+    dashboard: Dashboard | None,
+    worker: ProcessWorker,
+) -> Callable[[], None]:
+    """Poll Telegram/X, show the new posts, and wake the process worker.
+
+    The poll returns right after the fetch, so a slow OCR step does not
+    delay the next poll.
+    """
+
+    def run_poll() -> None:
         if dashboard is None:
             if _cmd_poll(config_path) != 0:
                 return
-        else:
-            dashboard.telegram_status("polling")
-            config_now = load_config(config_path)
-            fetched, saved = _poll_sources(config_now)
-            dashboard.telegram_polled(fetched, saved)
+            worker.trigger(fresh=True)
+            return
+        dashboard.telegram_status("polling")
         config = load_config(config_path)
+        fetched, saved, new_posts = _poll_sources(config)
+        dashboard.telegram_polled(fetched, saved, _post_labels(new_posts))
+        worker.trigger(fresh=saved > 0)
+
+    return run_poll
+
+
+def _make_process_runner(
+    config_path: str, dashboard: Dashboard | None = None
+) -> Callable[[bool], None]:
+    """One process cycle: Telegram OCR, then digest and send.
+
+    A new post or a finished OCR run sends right away, so a post goes out
+    in the same poll cycle. With no new work, digest and send run every
+    digest_interval_minutes.
+    """
+    next_digest_at = 0.0
+
+    def run_process(fresh: bool = False) -> None:
+        nonlocal next_digest_at
+        config = load_config(config_path)
+        processed = 0
         if not config.ocr.enabled:
             if dashboard is not None:
                 dashboard.ocr_disabled()
@@ -490,6 +585,7 @@ def _make_cycle_runner(
             if dashboard is not None:
                 dashboard.ocr_status("running telegram OCR")
             result = _run_telegram_ocr(config)
+            processed = result.processed
             if dashboard is not None:
                 dashboard.telegram_ocr_finished(result)
             else:
@@ -497,48 +593,39 @@ def _make_cycle_runner(
             ignored = _apply_ignore(config)
             if dashboard is not None:
                 dashboard.ignored_updated(
-                    ignored.moved, ignored.flagged, ignored.total_ignored
+                    ignored.moved,
+                    ignored.flagged,
+                    ignored.total_ignored,
+                    details=ignored.details,
                 )
         now = time.monotonic()
-        if now < next_digest_at:
+        if not fresh and processed == 0 and now < next_digest_at:
             return
         if dashboard is None:
             _cmd_digest(config_path)
             _cmd_send(config_path)
         else:
-            try:
-                text, count = _build_digest_text(config)
-                dashboard.digest_built(count, text)
-            except Exception as exc:
-                logger.error("digest failed: %s", exc)
-                dashboard.digest_failed(str(exc))
-            dashboard.send_status("sending")
-            try:
-                result = _send_now(config)
-                ignored_sent = _send_ignored(config)
-                dashboard.send_finished(result.items, result.messages)
-                ignored = _apply_ignore(config)
-                dashboard.ignored_updated(
-                    ignored.moved,
-                    ignored.flagged,
-                    ignored.total_ignored,
-                    ignored_sent.items,
-                )
-            except Exception as exc:
-                logger.error("send failed: %s", exc)
-                dashboard.send_failed(str(exc))
-        next_digest_at = now + config.schedule.digest_interval_minutes * 60
+            _send_burst(config, dashboard)
+        digest_seconds = config.schedule.digest_interval_minutes * 60
+        next_digest_at = now + digest_seconds
+        if dashboard is not None:
+            dashboard.digest_next_run(
+                datetime.now() + timedelta(seconds=digest_seconds)
+            )
 
-    return run_cycle
+    return run_process
 
 
 def _cmd_run(config_path: str) -> int:
     config = load_config(config_path)
     dashboard = _make_dashboard(config)
     dashboard.start()
+    worker = ProcessWorker(_make_process_runner(config_path, dashboard))
+    worker.start()
     poll_scheduler = PollScheduler(
-        _make_cycle_runner(config_path, dashboard),
+        _make_poll_runner(config_path, dashboard, worker),
         interval_seconds=config.schedule.poll_interval_seconds,
+        on_next_run=dashboard.telegram_next_run,
     )
     schedulers: list[DownloadScheduler | PollScheduler] = [poll_scheduler]
     if config.stocks.enabled:
@@ -546,6 +633,7 @@ def _cmd_run(config_path: str) -> int:
             _make_download_cycle(config, dashboard),
             interval_minutes=config.download_scheduler.interval_minutes,
             run_on_startup=config.download_scheduler.run_on_startup,
+            on_next_run=dashboard.download_next_run,
         )
         schedulers.append(download_scheduler)
     poll_scheduler.start()
@@ -557,6 +645,7 @@ def _cmd_run(config_path: str) -> int:
     try:
         _run_schedulers_until_stop(schedulers)
     finally:
+        worker.stop(timeout=10)
         dashboard.stop()
         dashboard.print_once()
     return 0

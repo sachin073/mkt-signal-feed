@@ -7,9 +7,9 @@
 api_base = "https://api.telegram.org"
 
 [schedule]
-# Digest timing is configurable here. The `run` command will read it later.
-# How often a digest is sent, in minutes. 60 = hourly, 1440 = daily.
-digest_interval_minutes = 1440
+# How often the `run` command builds and sends a digest, in minutes.
+# It also sends right away when a new post arrives. 5 = every 5 minutes.
+digest_interval_minutes = 5
 # How often `run` polls Telegram/X for new posts, in seconds.
 # `run` also starts the stock download scheduler in parallel.
 poll_interval_seconds = 60
@@ -19,13 +19,12 @@ poll_interval_seconds = 60
 data_dir = "data/store"
 
 [digest]
-# Target Telegram channel for the digest. Use @username or a numeric chat id.
+# Target Telegram channel for the digest. Use @username, a numeric chat id,
+# or "source" to send to the channel the posts came from (private channel).
 # The bot must be an admin in this channel.
 target_chat = ""
 # Maximum items in one digest.
 max_items = 10
-# Only posts from the last X hours go in a digest.
-window_hours = 24
 # Maximum number of Telegram messages in one digest. Extra items wait for
 # the next send. Override per run with `send --max-messages N`.
 max_messages = 10
@@ -40,6 +39,7 @@ data_dir = "data/ignored"
 # A file with one of these words is marked for review.
 keywords = ["recommend", "trade setup", "btst"]
 # Separate channel for headers of ignored files that match a keyword.
+# Use @username, a numeric chat id, or "source" for the post's channel.
 # Leave empty to keep them local only.
 target_chat = ""
 

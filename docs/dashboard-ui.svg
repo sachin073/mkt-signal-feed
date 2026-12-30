@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="960" viewBox="0 0 1200 960" font-family="Menlo, Consolas, 'DejaVu Sans Mono', monospace">
+  <rect width="1200" height="960" fill="#f1f5f9"/>
+  <text x="40" y="42" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#0f172a">mkt-signal-feed — CLI rich dashboard</text>
+  <text x="40" y="68" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#475569">Command: uv run python -m signalfeed run · Live panels update in place. Example: one new post and one ignored short post.</text>
+
+  <!-- Terminal window -->
+  <rect x="40" y="92" width="1120" height="760" rx="12" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+  <rect x="40" y="92" width="1120" height="34" rx="12" fill="#1e293b"/>
+  <rect x="40" y="114" width="1120" height="12" fill="#1e293b"/>
+  <text x="60" y="115" font-size="14" font-weight="bold" fill="#f8fafc"> mkt-signal-feed   press Ctrl+C to stop</text>
+
+  <!-- Telegram panel -->
+  <rect x="60" y="146" width="530" height="166" rx="10" fill="#08202b" stroke="#06b6d4" stroke-width="2"/>
+  <text x="78" y="172" font-size="15" font-weight="bold" fill="#22d3ee">Telegram</text>
+  <text x="78" y="198" font-size="12.5" fill="#a5f3fc">status: polled: new posts</text>
+  <text x="78" y="220" font-size="12" fill="#67e8f9">time:   12:02:11   next run: 12:03:10</text>
+  <text x="78" y="242" font-size="12" fill="#67e8f9">found: 1 posts   saved new: 1</text>
+  <text x="78" y="264" font-size="12" fill="#bae6fd">new: PIDILITE IN FOCUS</text>
+  <text x="78" y="292" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#7dd3fc">Keeps the latest new post title after later empty polls.</text>
+
+  <!-- Screener download panel -->
+  <rect x="610" y="146" width="530" height="166" rx="10" fill="#082014" stroke="#22c55e" stroke-width="2"/>
+  <text x="628" y="172" font-size="15" font-weight="bold" fill="#4ade80">Screener download</text>
+  <text x="628" y="198" font-size="12.5" fill="#bbf7d0">status: running: POLYMED</text>
+  <text x="628" y="220" font-size="12" fill="#86efac">time:   12:02:30   next run: 13:02:10</text>
+  <text x="628" y="242" font-size="12" fill="#86efac">stocks: 2  batches: 1  unresolved: 0</text>
+  <text x="628" y="264" font-size="12" fill="#86efac">found files: 24  downloaded new: 20</text>
+  <text x="628" y="286" font-size="12" fill="#86efac">already saved: 6  failed files: 0  failed categories: 0</text>
+
+  <!-- OCR pipeline panel -->
+  <rect x="60" y="324" width="1080" height="222" rx="10" fill="#1a0b22" stroke="#d946ef" stroke-width="2"/>
+  <text x="78" y="350" font-size="15" font-weight="bold" fill="#e879f9">OCR pipeline</text>
+  <text x="78" y="376" font-size="12.5" fill="#f5d0fe">status: running telegram OCR   time: 12:02:12</text>
+  <text x="78" y="398" font-size="12" fill="#f0abfc">pipeline: Docling -> Quality gate -> Local VLM (off) -> LlamaParse (off) -> Cloud VLM (off) -> Manual review</text>
+  <text x="78" y="420" font-size="12" fill="#f0abfc">company: processed 12   failed 0   skipped 34   review pages 5</text>
+  <text x="78" y="442" font-size="12" fill="#f0abfc">progress: files 12/46   pages 160/420   now: POLYMED_investor_presentation.pdf</text>
+  <text x="78" y="464" font-size="12" fill="#e9d5ff">telegram OCR: processed 1, failed 0, review pages 0</text>
+  <text x="78" y="486" font-size="12" fill="#e9d5ff">  -1005943641251 13: PIDILITE IN FOCUS</text>
+  <text x="78" y="508" font-size="12" fill="#fde68a">ignored: moved 1, flagged 0, total 5, headers sent 0</text>
+  <text x="78" y="530" font-size="12" fill="#fde68a">  PIDILITE IN FOCUS (post 13: 13 lines &lt; 50)</text>
+
+  <!-- Digest report panel -->
+  <rect x="60" y="562" width="530" height="264" rx="10" fill="#1f1a06" stroke="#eab308" stroke-width="2"/>
+  <text x="78" y="588" font-size="15" font-weight="bold" fill="#facc15">Digest report</text>
+  <text x="78" y="614" font-size="12.5" fill="#fef08a">status: ready to send</text>
+  <text x="78" y="636" font-size="12" fill="#fde047">time: 12:02:19   next run: 12:03:10</text>
+  <text x="78" y="658" font-size="12" fill="#fde047">posts: 1   messages: 1   chars: 214</text>
+  <text x="78" y="680" font-size="12" fill="#fde047">sources: telegram 1</text>
+  <text x="78" y="708" font-size="12" fill="#fef9c3">1. PIDILITE IN FOCUS</text>
+  <text x="78" y="746" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#fde68a">After the send, the panel keeps the sent digest.</text>
+  <text x="78" y="766" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#fde68a">The panel uses the same selection as send.</text>
+
+  <!-- Send digest panel -->
+  <rect x="610" y="562" width="530" height="264" rx="10" fill="#08182e" stroke="#3b82f6" stroke-width="2"/>
+  <text x="628" y="588" font-size="15" font-weight="bold" fill="#60a5fa">Send digest</text>
+  <text x="628" y="614" font-size="12.5" fill="#bfdbfe">status: sent</text>
+  <text x="628" y="636" font-size="12" fill="#93c5fd">time: 12:02:20   items: 1   messages: 1</text>
+  <text x="628" y="680" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#60a5fa">A new post sends right away in the same poll cycle.</text>
+  <text x="628" y="702" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#60a5fa">With no new work it retries every</text>
+  <text x="628" y="722" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#60a5fa">schedule.digest_interval_minutes (5 by default).</text>
+  <text x="628" y="760" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#60a5fa">target_chat = source sends to the post's channel.</text>
+  <text x="628" y="780" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#60a5fa">The first cycle drains the backlog in one burst.</text>
+
+  <!-- Footer notes -->
+  <text x="40" y="886" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#334155">Poll and process are separate. The 60 s poll loop saves posts and wakes a worker thread. A slow OCR step does not delay the next poll.</text>
+  <text x="40" y="910" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#334155">Telegram OCR and Screener company OCR use separate worker pools. Heavy Screener load does not block Telegram posts.</text>
+  <text x="40" y="934" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#334155">Ignored short posts show their line count vs [ignored] min_lines. They stay out of the digest and are not downloaded or OCRed again.</text>
+</svg>

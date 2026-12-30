@@ -4,6 +4,7 @@ Reads posts from Telegram channels and X (Twitter) users, extracts text from PDF
 
 - [Working features infographic](docs/infographic.svg)
 - [Stock data downloader infographic](docs/downloader-infographic.svg)
+- [CLI rich dashboard](docs/dashboard-ui.svg)
 - [Design](docs/DESIGN.md)
 - [OCR and digest flow](docs/FLOW.md)
 - [Task plan](docs/TASKS.md)
@@ -111,16 +112,15 @@ Secrets go in `.env` (ignored by git), next to `config.toml`. Settings go in `co
 | Section | Key | Default | What it does |
 | --- | --- | --- | --- |
 | `[telegram]` | `api_base` | `https://api.telegram.org` | Official Bot API URL. Tests point it to a fake server. |
-| `[schedule]` | `digest_interval_minutes` | `1440` | Digest and send period in `run` (daily by default). |
+| `[schedule]` | `digest_interval_minutes` | `5` | Digest and send period in `run`. It also runs at startup and right away when a new post arrives. |
 | `[schedule]` | `poll_interval_seconds` | `60` | Poll period. For the future `run` command. |
 | `[storage]` | `data_dir` | `data/store` | Folder for the data files. |
-| `[digest]` | `target_chat` | `""` | Target channel: `@username` or numeric id (`-100...`). Not a channel title. |
+| `[digest]` | `target_chat` | `""` | Target channel: `@username`, numeric id (`-100...`), or `source` for the channel the posts came from. Not a channel title. |
 | `[digest]` | `max_items` | `10` | Item limit for `send` (not used by `digest`). |
-| `[digest]` | `window_hours` | `24` | Time window for `send` (not used by `digest`). |
 | `[ocr]` | `enabled` | `true` | Turn OCR on or off. |
 | `[ignored]` | `enabled`, `min_lines`, `data_dir`, `keywords`, `target_chat` | `true`, `50`, `data/ignored`, `["recommend", "trade setup", "btst"]`, `""` | Short Telegram OCR Markdown is moved to `data_dir`. Only files with a keyword send a header to `target_chat`. |
 | `[ocr]` | `media_dir` | `data/telegram/media` | Where Telegram files are saved. Files go in `<media_dir>/<media_kind>/`. |
-| `[ocr]` | `page_workers` | `4` | Page threads for OCR. All pages of all pending files share one pool. Each thread loads its own Docling model copy. |
+| `[ocr]` | `page_workers` | `4` | Page threads for OCR. Telegram and Screener use separate pools, so Screener load does not block Telegram OCR. Each thread loads its own Docling model copy. |
 | `[ocr.quality]` | `enabled` | `true` | Zero-LLM quality gate after every extraction step. |
 | `[ocr.quality]` | `doc_types` | `["investor_presentation"]` | Document types the gate runs on. Other files get `gate: off`. |
 | `[ocr.quality]` | thresholds | see example | `min_words`, `high_dark_pixel_ratio`, `high_visual_max_words`, `large_graphic_area_ratio`, `low_chars_for_visual`, `blank_dark_pixel_ratio`. |
@@ -172,9 +172,9 @@ Run commands in the project root, in WSL Ubuntu. Use `uv run python -m signalfee
   ```
 - `ocr` — first runs `poll` to fetch new posts, then downloads PDF and image posts from Telegram and extracts their text with Docling + RapidOCR. The text is saved as a readable file in `data/store/ocr/` (`.md` from Docling Markdown, else `.txt`). The file name comes from the title of the OCR text (up to five words joined with `_`). For a PDF, the file is first split into page PDFs and the pages run in parallel. Each page goes through a zero-LLM quality gate (OpenCV + rules) only when the file type is in `[ocr.quality] doc_types` (default `investor_presentation`). Other files get `gate: off`. The gate checks words (`min_words`, default 100; skipped on the first and last page), characters, dark pixel ratio and large graphic regions. A page that fails the gate tries the local VLM, then LlamaParse, then the cloud VLM, when enabled. Unresolved pages go to `MANUAL_REVIEW` and are saved in `data/store/review_queue.jsonl`. Each post gets a per-page status report in `data/store/reports/`, with one line per page: `PARSED`, `EMPTY`, `FAILED`, or `MANUAL_REVIEW`, plus the gate reply after each step (for example `gate: PASS` or `gate: RETRY [low_words]`). The text is also stored as `ocr_text` for the post. The digest uses it when a post has no caption. The same command also OCRs new PDFs and images under `data/screener/company/<Stock_Name>/` (from `download`); their text goes in `data/screener/company/<Stock_Name>/ocr/` and their reports in `data/store/reports/company_<Stock>_<file>.md`. The download cycle in `download` and `run` runs this company OCR too, so new stock files are picked up without a separate step. Prints the poll lines, then one line per post (first line of OCR text, or an error line), then `ocr done: processed X, failed Y, manual review pages Z`.
 - `digest` — build the digest from every unsent post in the DB and print it. No time window, no item limit, no send, no state change.
-- `send` — build the digest from unsent posts in the window (up to `max_items`), send it to `digest.target_chat` with `sendMessage`, and save the digest and sent items. A second run sends nothing new.
+- `send` — build the digest from unsent posts (up to `max_items` items and `max_messages` messages), send it to `digest.target_chat` with `sendMessage`, and save the digest and sent items. There is no time window, so old unsent posts are sent too. A second run sends nothing new.
 - `download` — download stock documents (announcements, investor presentations, concall transcripts, shareholding patterns) for the stocks in `config/stocks.csv` or a Markdown list. It starts one collection at once, then repeats every `scheduler.interval_minutes` and skips a cycle if the old one is still running. Use `download --once` for one cycle. Files go in `data/screener/company/<Stock_Name>/` and status lines go in `logs/batch-job-status.log`. Announcements use static rules from `config/announcement-rules.yaml`.
-- `run` — run the full cycle. Each poll cycle does `poll` (Telegram/X), then `ocr` (Telegram media posts), then prints the digest and sends it. Digest and send run at start and then every `schedule.digest_interval_minutes`. When `[stocks] enabled = true`, the download scheduler runs in parallel (Screener download + company OCR). Polls and downloads do not overlap with their own previous run. Stop with Ctrl+C.
+- `run` — run the full cycle. A poll loop fetches Telegram/X posts every `schedule.poll_interval_seconds`, then a worker runs `ocr` (Telegram media posts), builds the digest, and sends it. A new post or a finished OCR run sends right away, so a post goes out in the same poll cycle. With no new work, digest and send run every `schedule.digest_interval_minutes`. The first cycle sends the whole unsent backlog in a burst (one send after another until none are left). The dashboard shows the latest new post titles and any ignored short post with its line count. When `[stocks] enabled = true`, the download scheduler runs in parallel (Screener download + company OCR). Polls and downloads do not overlap with their own previous run. Stop with Ctrl+C.
 
 Each command writes short log lines to stderr and to `data/signalfeed.log`. The file shows the command start, each poll, each OCR step, each send, and errors.
 

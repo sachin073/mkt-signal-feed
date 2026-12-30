@@ -1,0 +1,214 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1060" viewBox="0 0 1200 1060" font-family="Arial, Helvetica, sans-serif">
+  <defs>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#e2e8f0"/>
+    </pattern>
+    <filter id="shadow" x="-12%" y="-12%" width="124%" height="138%">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L9,3 z" fill="#94a3b8"/>
+    </marker>
+    <linearGradient id="logo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0891b2"/>
+      <stop offset="1" stop-color="#7c3aed"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="1060" fill="#f6f8fb"/>
+  <rect width="1200" height="1060" fill="url(#dots)"/>
+
+  <!-- Header -->
+  <rect x="40" y="36" width="46" height="46" rx="12" fill="url(#logo)"/>
+  <path d="M53,66 L58,55 L64,62 L69,49 L74,59" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="102" y="62" font-size="28" font-weight="bold" fill="#0f172a">OCR stage · low level</text>
+  <text x="102" y="84" font-size="14" fill="#64748b">One media file. Pages in parallel. Gate every page. Keep the best text.</text>
+  <rect x="940" y="44" width="220" height="32" rx="16" fill="#ede9fe" stroke="#c4b5fd" stroke-width="1.5"/>
+  <text x="1050" y="65" font-size="12" font-weight="bold" fill="#5b21b6" text-anchor="middle">PAGE PIPELINE · 28 DEC 2026</text>
+
+  <!-- Section A label -->
+  <text x="40" y="132" font-size="11.5" font-weight="bold" letter-spacing="1.6" fill="#64748b">ONE PAGE AT A TIME · process_page()</text>
+  <rect x="454" y="115" width="300" height="24" rx="12" fill="#eef2ff" stroke="#c7d2fe"/>
+  <text x="466" y="131" font-size="10.5" fill="#4338ca">media post → split → extract → clean → gate</text>
+
+  <!-- Card 1: SPLIT -->
+  <rect x="40" y="150" width="196" height="300" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="40" y="150" width="196" height="44" rx="16" fill="#cffafe"/>
+  <rect x="40" y="176" width="196" height="18" fill="#cffafe"/>
+  <circle cx="64" cy="172" r="13" fill="#0891b2"/>
+  <text x="64" y="176" font-size="10.5" font-weight="bold" fill="#ffffff" text-anchor="middle">01</text>
+  <text x="86" y="177" font-size="13" font-weight="bold" letter-spacing="1.2" fill="#0e7490">SPLIT</text>
+  <rect x="58" y="212" width="160" height="142" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="70" y="232" font-size="10" font-family="Menlo, Consolas, monospace" fill="#0891b2">client.get_file ✓</text>
+  <text x="70" y="250" font-size="10" font-family="Menlo, Consolas, monospace" fill="#334155">download_file</text>
+  <text x="70" y="268" font-size="10" font-family="Menlo, Consolas, monospace" fill="#334155">media/photo/</text>
+  <text x="70" y="284" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">chan_13.jpg</text>
+  <line x1="70" y1="296" x2="206" y2="296" stroke="#e2e8f0"/>
+  <text x="70" y="314" font-size="10" font-family="Menlo, Consolas, monospace" fill="#0891b2">split_pdf_to_pages</text>
+  <text x="70" y="332" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">pages/chan_13/</text>
+  <text x="70" y="348" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">page_001.pdf …</text>
+  <text x="138" y="384" font-size="10" fill="#64748b" text-anchor="middle">pypdfium2 · 1 PDF / page</text>
+  <text x="138" y="432" font-size="11" fill="#64748b" text-anchor="middle">image → single page</text>
+
+  <line x1="240" y1="300" x2="267" y2="300" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Card 2: DOCLING -->
+  <rect x="271" y="150" width="196" height="300" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="271" y="150" width="196" height="44" rx="16" fill="#ede9fe"/>
+  <rect x="271" y="176" width="196" height="18" fill="#ede9fe"/>
+  <circle cx="295" cy="172" r="13" fill="#7c3aed"/>
+  <text x="295" y="176" font-size="10.5" font-weight="bold" fill="#ffffff" text-anchor="middle">02</text>
+  <text x="317" y="177" font-size="13" font-weight="bold" letter-spacing="1.2" fill="#6d28d9">DOCLING</text>
+  <rect x="289" y="212" width="160" height="142" rx="10" fill="#faf5ff" stroke="#e2e8f0"/>
+  <text x="301" y="232" font-size="10" font-family="Menlo, Consolas, monospace" fill="#7c3aed">DocumentConverter</text>
+  <text x="301" y="250" font-size="10" font-family="Menlo, Consolas, monospace" fill="#334155">RapidOCR</text>
+  <text x="301" y="266" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">force_full_page_ocr</text>
+  <text x="301" y="282" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">device AUTO</text>
+  <line x1="301" y1="294" x2="437" y2="294" stroke="#e9d5ff"/>
+  <text x="301" y="312" font-size="10" font-family="Menlo, Consolas, monospace" fill="#7c3aed">export_to_markdown</text>
+  <text x="301" y="330" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">+ missing .texts</text>
+  <text x="301" y="348" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">empty → .txt path</text>
+  <text x="369" y="384" font-size="10" fill="#64748b" text-anchor="middle">docling 2.x · 1 model / worker</text>
+  <text x="369" y="432" font-size="11" fill="#64748b" text-anchor="middle">method: docling_standard</text>
+
+  <line x1="471" y1="300" x2="498" y2="300" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Card 3: CLEAN -->
+  <rect x="502" y="150" width="196" height="300" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="502" y="150" width="196" height="44" rx="16" fill="#e0e7ff"/>
+  <rect x="502" y="176" width="196" height="18" fill="#e0e7ff"/>
+  <circle cx="526" cy="172" r="13" fill="#4f46e5"/>
+  <text x="526" y="176" font-size="10.5" font-weight="bold" fill="#ffffff" text-anchor="middle">03</text>
+  <text x="548" y="177" font-size="13" font-weight="bold" letter-spacing="1.2" fill="#4338ca">CLEAN</text>
+  <rect x="520" y="212" width="160" height="142" rx="10" fill="#f5f7ff" stroke="#e2e8f0"/>
+  <text x="532" y="232" font-size="10" font-family="Menlo, Consolas, monospace" fill="#4f46e5">prepare_page_text()</text>
+  <text x="532" y="250" font-size="10" font-family="Menlo, Consolas, monospace" fill="#334155">_clean_text</text>
+  <text x="532" y="266" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">collapse spaces</text>
+  <text x="532" y="282" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">keep line breaks</text>
+  <line x1="532" y1="294" x2="668" y2="294" stroke="#c7d2fe"/>
+  <text x="532" y="312" font-size="10" font-family="Menlo, Consolas, monospace" fill="#4f46e5">separate_speaker_turns</text>
+  <text x="532" y="330" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">"Name:" → blank line</text>
+  <text x="532" y="348" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">skip | # ``` &lt;!--</text>
+  <text x="600" y="384" font-size="10" fill="#64748b" text-anchor="middle">transcript.py · both paths</text>
+  <text x="600" y="432" font-size="11" fill="#64748b" text-anchor="middle">speaker turns stay apart</text>
+
+  <line x1="702" y1="300" x2="729" y2="300" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Card 4: GATE -->
+  <rect x="733" y="150" width="196" height="300" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="733" y="150" width="196" height="44" rx="16" fill="#fef3c7"/>
+  <rect x="733" y="176" width="196" height="18" fill="#fef3c7"/>
+  <circle cx="757" cy="172" r="13" fill="#d97706"/>
+  <text x="757" y="176" font-size="10.5" font-weight="bold" fill="#ffffff" text-anchor="middle">04</text>
+  <text x="779" y="177" font-size="13" font-weight="bold" letter-spacing="1.2" fill="#b45309">GATE</text>
+  <rect x="751" y="212" width="160" height="142" rx="10" fill="#fffbeb" stroke="#e2e8f0"/>
+  <text x="763" y="232" font-size="10" font-family="Menlo, Consolas, monospace" fill="#b45309">load_page_image</text>
+  <text x="763" y="250" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">render 120 dpi</text>
+  <text x="763" y="266" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">max side 1600 px</text>
+  <line x1="763" y1="278" x2="899" y2="278" stroke="#fde68a"/>
+  <text x="763" y="296" font-size="10" font-family="Menlo, Consolas, monospace" fill="#b45309">measure_image()</text>
+  <text x="763" y="312" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">dark / white ratio</text>
+  <text x="763" y="328" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">cv2 adaptive + components</text>
+  <text x="763" y="346" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">measure_text()</text>
+  <text x="831" y="384" font-size="10" fill="#64748b" text-anchor="middle">zero LLM · OpenCV only</text>
+  <text x="831" y="432" font-size="11" fill="#64748b" text-anchor="middle">PASS · RETRY · BLANK · OFF</text>
+
+  <line x1="933" y1="300" x2="960" y2="300" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Card 5: ROUTE -->
+  <rect x="964" y="150" width="196" height="300" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="964" y="150" width="196" height="44" rx="16" fill="#d1fae5"/>
+  <rect x="964" y="176" width="196" height="18" fill="#d1fae5"/>
+  <circle cx="988" cy="172" r="13" fill="#059669"/>
+  <text x="988" y="176" font-size="10.5" font-weight="bold" fill="#ffffff" text-anchor="middle">05</text>
+  <text x="1010" y="177" font-size="13" font-weight="bold" letter-spacing="1.2" fill="#047857">ROUTE</text>
+  <rect x="982" y="212" width="160" height="142" rx="10" fill="#f0fdf4" stroke="#e2e8f0"/>
+  <rect x="994" y="224" width="136" height="24" rx="12" fill="#dcfce7" stroke="#86efac"/>
+  <text x="1062" y="240" font-size="9.5" font-weight="bold" fill="#166534" text-anchor="middle">PASS → keep text</text>
+  <rect x="994" y="256" width="136" height="24" rx="12" fill="#fee2e2" stroke="#fca5a5"/>
+  <text x="1062" y="272" font-size="9.5" font-weight="bold" fill="#b91c1c" text-anchor="middle">BLANK → EMPTY page</text>
+  <rect x="994" y="288" width="136" height="24" rx="12" fill="#fef3c7" stroke="#fcd34d"/>
+  <text x="1062" y="304" font-size="9.5" font-weight="bold" fill="#92400e" text-anchor="middle">RETRY → fallback</text>
+  <rect x="994" y="320" width="136" height="24" rx="12" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="1062" y="336" font-size="9.5" font-weight="bold" fill="#334155" text-anchor="middle">no fix → MANUAL_REVIEW</text>
+  <text x="1062" y="384" font-size="10" fill="#64748b" text-anchor="middle">PageResult + PageStep</text>
+  <text x="1062" y="432" font-size="11" fill="#64748b" text-anchor="middle">one report line per page</text>
+
+  <!-- Quality gate card -->
+  <rect x="40" y="486" width="700" height="330" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="64" y="514" font-size="11.5" font-weight="bold" letter-spacing="1.6" fill="#64748b">QUALITY GATE RULES · config.toml [ocr.quality]</text>
+  <rect x="64" y="528" width="650" height="22" rx="6" fill="#fef3c7"/>
+  <text x="76" y="544" font-size="9.5" font-weight="bold" font-family="Menlo, Consolas, monospace" fill="#92400e">rule name</text>
+  <text x="300" y="544" font-size="9.5" font-weight="bold" font-family="Menlo, Consolas, monospace" fill="#92400e">triggers RETRY when</text>
+  <line x1="64" y1="558" x2="714" y2="558" stroke="#e2e8f0"/>
+  <text x="76" y="576" font-size="10" font-family="Menlo, Consolas, monospace" fill="#334155">zero_characters</text>
+  <text x="300" y="576" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">chars == 0</text>
+  <text x="76" y="598" font-size="10" font-family="Menlo, Consolas, monospace" fill="#334155">low_text_lines</text>
+  <text x="300" y="598" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">lines &lt; 10</text>
+  <text x="76" y="620" font-size="10" font-family="Menlo, Consolas, monospace" fill="#334155">high_visual_density_low_text</text>
+  <text x="300" y="620" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">dark ≥ 0.15 &amp; words &lt; 20</text>
+  <text x="76" y="642" font-size="10" font-family="Menlo, Consolas, monospace" fill="#334155">table_without_rows</text>
+  <text x="300" y="642" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">table &amp; rows &lt; 1</text>
+  <text x="76" y="664" font-size="10" font-family="Menlo, Consolas, monospace" fill="#334155">empty_table_cells</text>
+  <text x="300" y="664" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">empty ratio &gt; 0.35</text>
+  <text x="76" y="686" font-size="10" font-family="Menlo, Consolas, monospace" fill="#334155">dark_regions_low_text</text>
+  <text x="300" y="686" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">graphic ≥ 0.10 &amp; chars &lt; 50</text>
+  <line x1="64" y1="700" x2="714" y2="700" stroke="#e2e8f0"/>
+  <rect x="64" y="712" width="650" height="24" rx="6" fill="#f1f5f9"/>
+  <text x="76" y="728" font-size="10" font-family="Menlo, Consolas, monospace" fill="#334155">BLANK</text>
+  <text x="300" y="728" font-size="10" font-family="Menlo, Consolas, monospace" fill="#64748b">chars == 0 &amp; dark &lt; 0.002 → page is EMPTY</text>
+  <text x="76" y="758" font-size="10" font-family="Menlo, Consolas, monospace" fill="#6d28d9">measure_image: dark_pixel_ratio · white_pixel_ratio · components · text_regions · images · large_graphic_area</text>
+  <text x="76" y="776" font-size="10" font-family="Menlo, Consolas, monospace" fill="#6d28d9">measure_text:  lines · chars · words · tables · table_rows · empty_cell_ratio · figures</text>
+  <text x="76" y="798" font-size="10" fill="#64748b">image gate runs lazy: loaded only on first text check · gate off → take Docling text</text>
+
+  <!-- Fallback card -->
+  <rect x="760" y="486" width="400" height="330" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="784" y="514" font-size="11.5" font-weight="bold" letter-spacing="1.6" fill="#64748b">FALLBACK CHAIN · RETRY pages</text>
+
+  <rect x="784" y="528" width="352" height="68" rx="10" fill="#f0fdf4" stroke="#86efac"/>
+  <text x="796" y="548" font-size="10.5" font-weight="bold" font-family="Menlo, Consolas, monospace" fill="#166534">1 · local_vlm</text>
+  <text x="796" y="566" font-size="9.5" font-family="Menlo, Consolas, monospace" fill="#475569">granite3.2-vision · Ollama :11434</text>
+  <text x="796" y="582" font-size="9.5" font-family="Menlo, Consolas, monospace" fill="#475569">JSON prompt + 6000 chars context</text>
+
+  <line x1="960" y1="596" x2="960" y2="606" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <rect x="784" y="608" width="352" height="56" rx="10" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="796" y="628" font-size="10.5" font-weight="bold" font-family="Menlo, Consolas, monospace" fill="#1d4ed8">2 · llama_parse</text>
+  <text x="796" y="646" font-size="9.5" font-family="Menlo, Consolas, monospace" fill="#475569">page PDF → Markdown · tier cost_effective · wait 300 s</text>
+
+  <line x1="960" y1="664" x2="960" y2="674" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <rect x="784" y="676" width="352" height="56" rx="10" fill="#faf5ff" stroke="#d8b4fe"/>
+  <text x="796" y="696" font-size="10.5" font-weight="bold" font-family="Menlo, Consolas, monospace" fill="#6d28d9">3 · cloud_vlm</text>
+  <text x="796" y="714" font-size="9.5" font-family="Menlo, Consolas, monospace" fill="#475569">OpenAI-compatible · key CLOUD_VLM_API_KEY</text>
+
+  <line x1="784" y1="742" x2="1136" y2="742" stroke="#e2e8f0"/>
+  <text x="784" y="762" font-size="10" fill="#475569">each reply: prepare_page_text → gate again</text>
+  <text x="784" y="780" font-size="10" fill="#475569">PASS → use it and stop · error → next level</text>
+  <text x="784" y="798" font-size="10" fill="#475569">none pass → MANUAL_REVIEW + joined reasons</text>
+
+  <!-- Outputs card -->
+  <rect x="40" y="840" width="1120" height="140" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="64" y="868" font-size="11.5" font-weight="bold" letter-spacing="1.6" fill="#64748b">OUTPUTS · SAVED BY LANE</text>
+
+  <rect x="64" y="884" width="336" height="78" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="78" y="904" font-size="10.5" font-weight="bold" font-family="Menlo, Consolas, monospace" fill="#0f172a">text file · .md or .txt</text>
+  <text x="78" y="922" font-size="9.5" font-family="Menlo, Consolas, monospace" fill="#64748b">pages joined by blank line</text>
+  <text x="78" y="938" font-size="9.5" font-family="Menlo, Consolas, monospace" fill="#64748b">suffix .md if any page is .md</text>
+  <text x="78" y="954" font-size="9.5" font-family="Menlo, Consolas, monospace" fill="#64748b">cap MAX_SAVED_OCR_CHARS = 4,000,000</text>
+
+  <rect x="414" y="884" width="350" height="78" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="428" y="904" font-size="10.5" font-weight="bold" font-family="Menlo, Consolas, monospace" fill="#0f172a">page report · per file</text>
+  <text x="428" y="922" font-size="9.5" font-family="Menlo, Consolas, monospace" fill="#64748b"># OCR report: label (file)</text>
+  <text x="428" y="938" font-size="9.5" font-family="Menlo, Consolas, monospace" fill="#64748b">pages: 3 | parsed: 2 | empty: 0 | failed: 0</text>
+  <text x="428" y="954" font-size="8" font-family="Menlo, Consolas, monospace" fill="#64748b">page 001: PENDING → PARSED (docling_standard, 1234 chars; gate: PASS)</text>
+
+  <rect x="778" y="884" width="358" height="78" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="792" y="904" font-size="10.5" font-weight="bold" font-family="Menlo, Consolas, monospace" fill="#0f172a">review items · JSON lines</text>
+  <text x="792" y="922" font-size="9.5" font-family="Menlo, Consolas, monospace" fill="#64748b">{"page": 2, "file": "page_002.pdf",</text>
+  <text x="792" y="938" font-size="9.5" font-family="Menlo, Consolas, monospace" fill="#64748b"> "method": "cloud_vlm", "reasons": "…"}</text>
+  <text x="792" y="954" font-size="9.5" font-family="Menlo, Consolas, monospace" fill="#64748b">one line per MANUAL_REVIEW page</text>
+
+  <!-- Footer -->
+  <text x="40" y="1024" font-size="12" fill="#94a3b8">Teams: telegram pool · screener pool · both call process_page()</text>
+</svg>
