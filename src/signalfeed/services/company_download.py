@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import urllib.parse
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -143,7 +144,9 @@ class CompanyDownloader:
         *,
         lookback_days: int = 365,
         now: datetime | None = None,
+        on_download: Callable[[], None] | None = None,
     ) -> None:
+        self._on_download = on_download
         self._source = source
         self._client = client
         self._rules = rules
@@ -257,6 +260,8 @@ class CompanyDownloader:
                     )
                     if result.status == STATUS_DOWNLOADED:
                         downloaded += 1
+                        if self._on_download is not None:
+                            self._on_download()
                     else:
                         existing += 1
                 except Exception as exc:
@@ -346,6 +351,8 @@ class CompanyDownloader:
                 )
                 if result.status == STATUS_DOWNLOADED:
                     downloaded += 1
+                    if self._on_download is not None:
+                        self._on_download()
                 else:
                     existing += 1
             except Exception as exc:

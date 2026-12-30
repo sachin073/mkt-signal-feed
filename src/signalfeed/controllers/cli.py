@@ -344,7 +344,14 @@ def _make_download_cycle(
         )
         try:
             result = run_download_cycle(
-                config.stocks, config.execution, client=client
+                config.stocks,
+                config.execution,
+                client=client,
+                on_download=(
+                    dashboard.download_increment
+                    if dashboard is not None
+                    else None
+                ),
             )
         except (OSError, ScreenerError) as exc:
             if dashboard is not None:

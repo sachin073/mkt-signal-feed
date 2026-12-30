@@ -108,7 +108,17 @@ class Dashboard:
 
     def download_started(self) -> None:
         with self._lock:
-            self._download.update(status="running", time=_now())
+            self._download.update(
+                status="running",
+                time=_now(),
+                downloaded=0,
+                failed=0,
+            )
+
+    def download_increment(self) -> None:
+        with self._lock:
+            self._download["downloaded"] += 1
+            self._download["time"] = _now()
 
     def download_done(self, result: object) -> None:
         downloaded = 0
@@ -324,7 +334,7 @@ class Dashboard:
             layout = Layout()
             layout.split_column(
                 Layout(name="header", size=1),
-                Layout(name="top", size=5),
+                Layout(name="top", size=6),
                 Layout(name="ocr", ratio=1),
                 Layout(name="bottom", size=7),
             )

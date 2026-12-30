@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 
+from rich.console import Group
 from rich.progress import (
     BarColumn,
     MofNCompleteColumn,
@@ -41,11 +42,13 @@ class OcrProgress:
         )
         self._files_task: int | None = None
         self._pages_task: int | None = None
+        self._file_lines: list[Text] = []
         self.current_label = ""
 
     def start(self, total_files: int, total_pages: int) -> None:
         with self._lock:
             self._progress.tasks.clear()
+            self._file_lines.clear()
             self.current_label = ""
             self._pages_task = self._progress.add_task(
                 "pages", total=total_pages
@@ -71,8 +74,20 @@ class OcrProgress:
             if self._pages_task is not None and count > 0:
                 self._progress.advance(self._pages_task, count)
 
-    def file_done(self) -> None:
+    def file_finished(
+        self, label: str, failed_pages: int = 0, total_pages: int = 0
+    ) -> None:
+        """Record one finished file and its failed page count."""
         with self._lock:
+            if total_pages > 0:
+                line = (
+                    f"{_short(label)}: "
+                    f"failed {failed_pages}/{total_pages} pages"
+                )
+            else:
+                line = f"{_short(label)}: file failed"
+            style = "red" if failed_pages or total_pages <= 0 else "dim"
+            self._file_lines.append(Text(line, style=style))
             if self._files_task is not None:
                 self._progress.advance(self._files_task)
 
@@ -83,4 +98,9 @@ class OcrProgress:
         with self._lock:
             if not self._progress.tasks:
                 return Text("no OCR job running yet", style="dim")
-            return self._progress.make_tasks_table(self._progress.tasks)
+            tasks_table = self._progress.make_tasks_table(
+                self._progress.tasks
+            )
+            if not self._file_lines:
+                return tasks_table
+            return Group(tasks_table, *self._file_lines)

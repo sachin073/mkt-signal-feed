@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
 from signalfeed.config import FallbackConfig, LlamaParseConfig, QualityGateConfig
 from signalfeed.persistence.company_store import sanitize_file_part, sanitize_stock_name
+from signalfeed.services.markdown_clean import (
+    clean_markdown,
+    format_front_matter,
+    front_matter_fields,
+)
 from signalfeed.services.fallback import (
     CLOUD_METHOD,
     LOCAL_METHOD,
@@ -24,10 +29,12 @@ from signalfeed.services.ocr import (
 )
 from signalfeed.services.pdf_pages import (
     PAGE_MANUAL_REVIEW,
+    PAGE_PARSED,
     PageResult,
     build_report,
     split_pdf_to_pages,
 )
+from signalfeed.services.quality_gate import gate_config_for_file
 
 logger = logging.getLogger(__name__)
 
@@ -153,19 +160,21 @@ def _finish_document(
         report, encoding="utf-8"
     )
     text_pages = [page for page in results if page.text]
-    raw_text = "\n\n".join(page.text for page in text_pages)
-    first = _first_line(raw_text)
+    text = clean_markdown(
+        [page.text for page in text_pages], file_name=path.name
+    )
+    first = _first_line(text)
     if not first:
         return "", []
     suffix = ".md" if any(page.suffix == ".md" for page in text_pages) else ".txt"
     ocr_dir.mkdir(parents=True, exist_ok=True)
-    header = (
-        "---\n"
-        f'stock: "{stock}"\n'
-        f'file: "{path.name}"\n'
-        "---\n"
+    fields = {"stock": stock, "file": path.name}
+    fields.update(front_matter_fields(path.name, text))
+    body = (
+        text
+        if suffix == ".txt"
+        else format_front_matter(fields, text)
     )
-    body = raw_text if suffix == ".txt" else header + raw_text
     (ocr_dir / f"{stem}{suffix}").write_text(body, encoding="utf-8")
     review_items = [
         {
@@ -240,8 +249,18 @@ def run_company_ocr(
             tuple[str, Path, list[Path], list[object]]
         ] = []
         for stock, path, page_paths in plans:
+            file_context = replace(
+                context,
+                quality=gate_config_for_file(context.quality, path.name),
+            )
             futures = [
-                pool.submit(process_page, number, page_path, context)
+                pool.submit(
+                    process_page,
+                    number,
+                    page_path,
+                    file_context,
+                    len(page_paths),
+                )
                 for number, page_path in enumerate(page_paths, start=1)
             ]
             submitted.append((stock, path, page_paths, futures))
@@ -251,14 +270,14 @@ def run_company_ocr(
             logger.error("company ocr: (%s) failed: %s", label, reason)
             lines.append(f"{label}: OCR failed: {reason}")
             if progress is not None:
-                progress.file_done()  # type: ignore[attr-defined]
+                progress.file_finished(label)  # type: ignore[attr-defined]
         for stock, path, page_paths, futures in submitted:
             label = f"{stock} {path.name}"
             if progress is not None:
                 progress.file_started(label)  # type: ignore[attr-defined]
             done_pages = 0
+            results: list[PageResult] = []
             try:
-                results: list[PageResult] = []
                 for future in futures:
                     results.append(future.result())  # type: ignore[arg-type]
                     done_pages += 1
@@ -277,7 +296,12 @@ def run_company_ocr(
                     progress.pages_done(  # type: ignore[attr-defined]
                         len(page_paths) - done_pages
                     )
-                    progress.file_done()  # type: ignore[attr-defined]
+                    failed_pages = sum(
+                        1 for page in results if page.state != PAGE_PARSED
+                    ) + (len(page_paths) - len(results))
+                    progress.file_finished(  # type: ignore[attr-defined]
+                        label, failed_pages, len(page_paths)
+                    )
             _write_review_items(
                 review_path, stock, path.name, review_items
             )

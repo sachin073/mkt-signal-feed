@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime
@@ -81,6 +82,7 @@ def run_download_cycle(
     *,
     client: object | None = None,
     now: datetime | None = None,
+    on_download: Callable[[], None] | None = None,
 ) -> CycleResult:
     """Load the stock list, resolve it, and download in batches."""
     if client is None:
@@ -115,6 +117,7 @@ def run_download_cycle(
         status_log,
         lookback_days=stock_config.lookback_days,
         now=now,
+        on_download=on_download,
     )
 
     batch_size = max(1, execution.batch_size)

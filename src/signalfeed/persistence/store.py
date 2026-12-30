@@ -91,19 +91,25 @@ def _source_url(record: dict[str, object]) -> str:
     return ""
 
 
-def _ocr_header(record: dict[str, object]) -> str:
+def _ocr_header(
+    record: dict[str, object],
+    extra_fields: dict[str, str] | None = None,
+) -> str:
     """Return the front matter block at the top of an OCR Markdown file."""
-    fields = {
+    fields: dict[str, object] = {
         "channel": record.get("channel", ""),
         "message_id": record.get("message_id", ""),
         "posted_at": record.get("posted_at", ""),
         "source": record.get("source", "telegram"),
         "source_url": _source_url(record),
         "media_kind": record.get("media_kind", ""),
+        "file": record.get("file_name", ""),
         "file_name": record.get("file_name", ""),
         "file_id": record.get("file_id", ""),
         "ocr_note": record.get("ocr_note", ""),
     }
+    for key, value in (extra_fields or {}).items():
+        fields.setdefault(key, value)
     lines = [
         f"{key}: {json.dumps(str(value), ensure_ascii=False)}"
         for key, value in fields.items()
@@ -362,6 +368,7 @@ class Store:
         text: str,
         note: str = "",
         suffix: str = ".txt",
+        extra_fields: dict[str, str] | None = None,
     ) -> None:
         records = self._read_jsonl(self._posts_path)
         changed = False
@@ -371,7 +378,11 @@ class Store:
                 and int(str(record.get("message_id", 0))) == message_id
             ):
                 record["ocr_note"] = note
-                body = text if suffix == ".txt" else _ocr_header(record) + text
+                body = (
+                    text
+                    if suffix == ".txt"
+                    else _ocr_header(record, extra_fields) + text
+                )
                 ocr_file = self._write_ocr_file(
                     channel, message_id, body, suffix, title_text=text
                 )

@@ -10,6 +10,7 @@ from signalfeed.services.quality_gate import (
     GATE_PASS,
     GATE_RETRY,
     evaluate_gate,
+    gate_config_for_file,
     measure_image,
     measure_text,
 )
@@ -35,20 +36,31 @@ class QualityGateTest(unittest.TestCase):
         self.assertEqual(gate.status, GATE_PASS)
         self.assertEqual(gate.triggered_rules, ())
         self.assertEqual(gate.reply(), "gate: PASS")
-        self.assertEqual(measure_text(text).meaningful_text_lines, 14)
+        self.assertEqual(measure_text(text).extracted_word_count, 154)
 
     def test_gate_flags_page_with_dark_graphic_and_low_text(self) -> None:
         page = np.full((1400, 1000, 3), 255, dtype=np.uint8)
         cv2.rectangle(page, (100, 250), (900, 950), (20, 20, 20), -1)
         image = Image.fromarray(page)
         gate = evaluate_gate(
-            "Q2 FY27 highlights", measure_image(image), QualityGateConfig()
+            "Q2 FY27 highlights",
+            measure_image(image),
+            QualityGateConfig(),
+            page_number=2,
+            total_pages=3,
         )
         self.assertEqual(gate.status, GATE_RETRY)
-        self.assertIn("low_text_lines", gate.triggered_rules)
+        self.assertIn("low_words", gate.triggered_rules)
         self.assertIn("high_visual_density_low_text", gate.triggered_rules)
         self.assertIn("dark_regions_low_text", gate.triggered_rules)
         self.assertIn("gate: RETRY [", gate.reply())
+
+    def test_gate_runs_for_investor_presentation_file(self) -> None:
+        config = gate_config_for_file(
+            QualityGateConfig(),
+            "POLYMED_investor_presentation_q2_ppt.pdf",
+        )
+        self.assertTrue(config.enabled)
 
     def test_gate_marks_blank_page(self) -> None:
         image = Image.fromarray(np.full((1400, 1000, 3), 255, dtype=np.uint8))
