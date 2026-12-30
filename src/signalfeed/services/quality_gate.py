@@ -7,7 +7,7 @@ It uses Python and OpenCV only. No LLM or VLM is called here.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import cv2
@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image
 
 from signalfeed.config import QualityGateConfig
+from signalfeed.services.document_types import detect_document_type
 
 GATE_PASS = "PASS"
 GATE_RETRY = "RETRY"
@@ -30,9 +31,6 @@ NON_WHITE_MAX = 240
 MIN_COMPONENT_AREA = 4
 GRAPHIC_AREA_RATIO = 0.01
 IMAGE_RE = re.compile(r"<!--\s*image\s*-->|!\[[^\]]*\]\([^)]*\)", re.I)
-WORD_RE = re.compile(r"\b\w+\b")
-ALNUM_RE = re.compile(r"\w")
-SEPARATOR_CELL_RE = re.compile(r":?-{2,}:?")
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,12 +45,8 @@ class ImageMetrics:
 
 @dataclass(frozen=True, slots=True)
 class TextMetrics:
-    meaningful_text_lines: int
     extracted_character_count: int
     extracted_word_count: int
-    number_of_detected_tables: int
-    extracted_table_rows: int
-    empty_table_cell_ratio: float
     number_of_extracted_figures: int
 
 
@@ -170,69 +164,41 @@ def measure_image(image: Image.Image) -> ImageMetrics:
     )
 
 
-def _table_stats(lines: list[str]) -> tuple[int, int, float]:
-    """Return (tables, rows, empty_cell_ratio) from Markdown pipe tables."""
-    tables = 0
-    rows = 0
-    empty_cells = 0
-    total_cells = 0
-    in_table = False
-    for line in lines:
-        stripped = line.strip()
-        is_row = stripped.startswith("|") and stripped.endswith("|")
-        if not is_row or len(stripped) <= 2:
-            in_table = False
-            continue
-        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
-        filled = [cell for cell in cells if cell]
-        if filled and all(
-            SEPARATOR_CELL_RE.fullmatch(cell.replace(" ", "")) for cell in filled
-        ):
-            continue
-        if not in_table:
-            in_table = True
-            tables += 1
-        rows += 1
-        for cell in cells:
-            total_cells += 1
-            if not cell or cell.lower() in {"-", "n/a"}:
-                empty_cells += 1
-    ratio = empty_cells / total_cells if total_cells else 0.0
-    return tables, rows, round(ratio, 4)
-
-
 def measure_text(text: str) -> TextMetrics:
-    """Measure the extracted text: lines, words, tables and figures."""
-    lines = [" ".join(line.split()) for line in text.splitlines()]
-    meaningful_lines = sum(
-        1 for line in lines if len(ALNUM_RE.findall(line)) >= 2
-    )
+    """Measure the extracted text: characters, words and figures."""
     characters = len(re.sub(r"\s+", "", text))
-    words = len(WORD_RE.findall(text))
-    tables, table_rows, empty_ratio = _table_stats(lines)
+    words = len(text.split())
     figures = len(IMAGE_RE.findall(text))
     return TextMetrics(
-        meaningful_text_lines=meaningful_lines,
         extracted_character_count=characters,
         extracted_word_count=words,
-        number_of_detected_tables=tables,
-        extracted_table_rows=table_rows,
-        empty_table_cell_ratio=empty_ratio,
         number_of_extracted_figures=figures,
     )
+
+
+def gate_config_for_file(
+    config: QualityGateConfig, file_name: str
+) -> QualityGateConfig:
+    """Turn the gate off when the file type is not in config.doc_types."""
+    if not config.enabled:
+        return config
+    if detect_document_type(file_name) not in config.doc_types:
+        return replace(config, enabled=False)
+    return config
 
 
 def evaluate_gate(
     text: str,
     image_metrics: ImageMetrics,
     config: QualityGateConfig,
+    page_number: int = 1,
+    total_pages: int = 1,
 ) -> GateResult:
     """Apply the configured rules and return the gate status and reply."""
     if not config.enabled:
         return GateResult(GATE_OFF)
     text_metrics = measure_text(text)
     measurements: dict[str, float] = {
-        "meaningful_text_lines": float(text_metrics.meaningful_text_lines),
         "extracted_character_count": float(
             text_metrics.extracted_character_count
         ),
@@ -248,14 +214,9 @@ def evaluate_gate(
         "number_of_detected_images": float(
             image_metrics.number_of_detected_images
         ),
-        "number_of_detected_tables": float(
-            text_metrics.number_of_detected_tables
-        ),
-        "extracted_table_rows": float(text_metrics.extracted_table_rows),
         "number_of_extracted_figures": float(
             text_metrics.number_of_extracted_figures
         ),
-        "empty_table_cell_ratio": text_metrics.empty_table_cell_ratio,
     }
     if (
         text_metrics.extracted_character_count == 0
@@ -266,24 +227,17 @@ def evaluate_gate(
     rules: list[str] = []
     if text_metrics.extracted_character_count == 0:
         rules.append("zero_characters")
-    if text_metrics.meaningful_text_lines < config.min_text_lines:
-        rules.append("low_text_lines")
+    is_first_or_last_page = page_number in (1, total_pages)
+    if (
+        not is_first_or_last_page
+        and text_metrics.extracted_word_count < config.min_words
+    ):
+        rules.append("low_words")
     if (
         image_metrics.dark_pixel_ratio >= config.high_dark_pixel_ratio
         and text_metrics.extracted_word_count < config.high_visual_max_words
     ):
         rules.append("high_visual_density_low_text")
-    if (
-        text_metrics.number_of_detected_tables > 0
-        and text_metrics.extracted_table_rows < config.min_table_rows
-    ):
-        rules.append("table_without_rows")
-    if (
-        text_metrics.number_of_detected_tables > 0
-        and text_metrics.empty_table_cell_ratio
-        > config.max_empty_table_cell_ratio
-    ):
-        rules.append("empty_table_cells")
     if (
         image_metrics.large_graphic_area_ratio
         >= config.large_graphic_area_ratio

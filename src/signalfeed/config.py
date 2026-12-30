@@ -90,9 +90,8 @@ class QualityGateConfig:
     """Thresholds for the zero-LLM extraction-completeness check."""
 
     enabled: bool = True
-    min_text_lines: int = 10
-    min_table_rows: int = 1
-    max_empty_table_cell_ratio: float = 0.35
+    doc_types: tuple[str, ...] = ("investor_presentation",)
+    min_words: int = 100
     high_dark_pixel_ratio: float = 0.15
     high_visual_max_words: int = 20
     large_graphic_area_ratio: float = 0.10
@@ -170,16 +169,16 @@ class AppConfig:
 
 def _load_quality(raw: Mapping[str, object]) -> QualityGateConfig:
     defaults = QualityGateConfig()
+    raw_types = raw.get("doc_types", list(defaults.doc_types))
+    if isinstance(raw_types, str):
+        raw_types = [raw_types]
+    doc_types = tuple(
+        str(item).strip().lower() for item in raw_types if str(item).strip()
+    )
     return QualityGateConfig(
         enabled=bool(raw.get("enabled", defaults.enabled)),
-        min_text_lines=int(raw.get("min_text_lines", defaults.min_text_lines)),
-        min_table_rows=int(raw.get("min_table_rows", defaults.min_table_rows)),
-        max_empty_table_cell_ratio=float(
-            raw.get(
-                "max_empty_table_cell_ratio",
-                defaults.max_empty_table_cell_ratio,
-            )
-        ),
+        doc_types=doc_types,
+        min_words=int(raw.get("min_words", defaults.min_words)),
         high_dark_pixel_ratio=float(
             raw.get("high_dark_pixel_ratio", defaults.high_dark_pixel_ratio)
         ),

@@ -102,7 +102,7 @@ class DigestTest(unittest.TestCase):
                 "page 001: PENDING -> PARSED (docling_standard, 90 chars; "
                 "gate: PASS)\n"
                 "page 002: PENDING -> RETRY (docling_standard, 4 chars; "
-                "gate: RETRY [min_text_lines]) -> MANUAL_REVIEW\n"
+                "gate: RETRY [low_words]) -> MANUAL_REVIEW\n"
             ),
         }
         messages = build_digest(
@@ -115,7 +115,9 @@ class DigestTest(unittest.TestCase):
         self.assertIn("OCR: passed (2 pages)", first)
         second = messages[1].text
         self.assertIn("OCR: 2 pages, 1 with issues", second)
-        self.assertIn("gate: RETRY [min_text_lines]", second)
+        self.assertIn(
+            "page 2: MANUAL_REVIEW (gate: RETRY [low_words])", second
+        )
         reply = build_processing_reply(posts, reports)
         self.assertIn("processed 3 item(s)", reply[0])
         self.assertIn("1. Margin expands on cost cuts", reply[0])

@@ -17,7 +17,7 @@ Reads posts from Telegram channels and X (Twitter) users, extracts text from PDF
 | --- | --- |
 | Read Telegram channel posts (Bot API) | Done. Real poll works. |
 | Read X (Twitter) posts of listed users | Code done. Needs a paid X API bearer token to test. |
-| OCR for PDF and image posts | Done with Docling + RapidOCR, quality gate, optional local/cloud VLM fallback and manual review queue. |
+| OCR for PDF and image posts | Done with Docling + RapidOCR, quality gate (investor presentations by default), optional local/cloud VLM fallback and manual review queue. |
 | Digest and send | Done. Digest format: `title \| description \| media file name \| Source: <url>`. Real send not tested yet. |
 | Parse and filter (M2) | Planned. Digest reads `raw_posts` directly now. |
 | Knowledge base (vector DB) + RAG | Planned (M5). |
@@ -31,6 +31,8 @@ Reads posts from Telegram channels and X (Twitter) users, extracts text from PDF
 src/signalfeed/
   __main__.py              entry point: calls controllers.cli.main
   controllers/cli.py       command line controller: parse args, print output
+  controllers/dashboard.py live pipeline dashboard panels
+  controllers/progress.py  OCR progress bars and per-file failed page lines
   services/                business logic
     ingest.py              poll once: fetch, save, commit
     digest.py              build digest messages (split at 4096 chars)
@@ -38,6 +40,9 @@ src/signalfeed/
     ocr.py                 download media, split pages, OCR pages, run gate + fallbacks
     pdf_pages.py           split PDF to page PDFs, build per-page report
     quality_gate.py        zero-LLM page check (OpenCV + rules)
+    document_types.py      detect document type from the file name
+    markdown_clean.py      clean OCR Markdown and add front matter
+    ignored_posts.py       move short OCR Markdown and send keyword headers
     fallback.py            local VLM, LlamaParse and cloud VLM adapters
     stock_universe.py      load config/stocks.csv or .md and resolve names
     announcement_rules.py  static keyword rules and filter decision
@@ -117,7 +122,8 @@ Secrets go in `.env` (ignored by git), next to `config.toml`. Settings go in `co
 | `[ocr]` | `media_dir` | `data/telegram/media` | Where Telegram files are saved. Files go in `<media_dir>/<media_kind>/`. |
 | `[ocr]` | `page_workers` | `4` | Page threads for OCR. Telegram and Screener use separate pools, so Screener load does not block Telegram OCR. Each thread loads its own Docling model copy. |
 | `[ocr.quality]` | `enabled` | `true` | Zero-LLM quality gate after every extraction step. |
-| `[ocr.quality]` | thresholds | see example | `min_text_lines`, `min_table_rows`, `max_empty_table_cell_ratio`, `high_dark_pixel_ratio`, `high_visual_max_words`, `large_graphic_area_ratio`, `low_chars_for_visual`, `blank_dark_pixel_ratio`. |
+| `[ocr.quality]` | `doc_types` | `["investor_presentation"]` | Document types the gate runs on. Other files get `gate: off`. |
+| `[ocr.quality]` | thresholds | see example | `min_words`, `high_dark_pixel_ratio`, `high_visual_max_words`, `large_graphic_area_ratio`, `low_chars_for_visual`, `blank_dark_pixel_ratio`. |
 | `[ocr.fallback_local]` | `enabled` | `false` | Level 1 fallback: local vision model on an OpenAI-compatible endpoint. |
 | `[ocr.fallback_local]` | `base_url`, `model`, `timeout_seconds`, `max_output_tokens` | see example | Endpoint and model for level 1. Key from `LOCAL_VLM_API_KEY` if needed. |
 | `[ocr.fallback_llamaparse]` | `enabled` | `false` | Middle fallback: LlamaParse cloud document parser. |
@@ -164,13 +170,15 @@ Run commands in the project root, in WSL Ubuntu. Use `uv run python -m signalfee
   poll [twitter]: fetched 2, saved 2 new
   poll done: fetched 2, saved 2 new
   ```
-- `ocr` — first runs `poll` to fetch new posts, then downloads PDF and image posts from Telegram and extracts their text with Docling + RapidOCR. The text is saved as a readable file in `data/store/ocr/` (`.md` from Docling Markdown, else `.txt`). The file name comes from the title of the OCR text (up to five words joined with `_`). For a PDF, the file is first split into page PDFs and the pages run in parallel. Each page goes through a zero-LLM quality gate (OpenCV + rules). A page that fails the gate tries the local VLM, then LlamaParse, then the cloud VLM, when enabled. Unresolved pages go to `MANUAL_REVIEW` and are saved in `data/store/review_queue.jsonl`. Each post gets a per-page status report in `data/store/reports/`, with one line per page: `PARSED`, `EMPTY`, `FAILED`, or `MANUAL_REVIEW`, plus the gate reply after each step (for example `gate: PASS` or `gate: RETRY [low_text_lines]`). The text is also stored as `ocr_text` for the post. The digest uses it when a post has no caption. The same command also OCRs new PDFs and images under `data/screener/company/<Stock_Name>/` (from `download`); their text goes in `data/screener/company/<Stock_Name>/ocr/` and their reports in `data/store/reports/company_<Stock>_<file>.md`. The download cycle in `download` and `run` runs this company OCR too, so new stock files are picked up without a separate step. Prints the poll lines, then one line per post (first line of OCR text, or an error line), then `ocr done: processed X, failed Y, manual review pages Z`.
+- `ocr` — first runs `poll` to fetch new posts, then downloads PDF and image posts from Telegram and extracts their text with Docling + RapidOCR. The text is saved as a readable file in `data/store/ocr/` (`.md` from Docling Markdown, else `.txt`). The file name comes from the title of the OCR text (up to five words joined with `_`). For a PDF, the file is first split into page PDFs and the pages run in parallel. Each page goes through a zero-LLM quality gate (OpenCV + rules) only when the file type is in `[ocr.quality] doc_types` (default `investor_presentation`). Other files get `gate: off`. The gate checks words (`min_words`, default 100; skipped on the first and last page), characters, dark pixel ratio and large graphic regions. A page that fails the gate tries the local VLM, then LlamaParse, then the cloud VLM, when enabled. Unresolved pages go to `MANUAL_REVIEW` and are saved in `data/store/review_queue.jsonl`. Each post gets a per-page status report in `data/store/reports/`, with one line per page: `PARSED`, `EMPTY`, `FAILED`, or `MANUAL_REVIEW`, plus the gate reply after each step (for example `gate: PASS` or `gate: RETRY [low_words]`). The text is also stored as `ocr_text` for the post. The digest uses it when a post has no caption. The same command also OCRs new PDFs and images under `data/screener/company/<Stock_Name>/` (from `download`); their text goes in `data/screener/company/<Stock_Name>/ocr/` and their reports in `data/store/reports/company_<Stock>_<file>.md`. The download cycle in `download` and `run` runs this company OCR too, so new stock files are picked up without a separate step. Prints the poll lines, then one line per post (first line of OCR text, or an error line), then `ocr done: processed X, failed Y, manual review pages Z`.
 - `digest` — build the digest from every unsent post in the DB and print it. No time window, no item limit, no send, no state change.
 - `send` — build the digest from unsent posts (up to `max_items` items and `max_messages` messages), send it to `digest.target_chat` with `sendMessage`, and save the digest and sent items. There is no time window, so old unsent posts are sent too. A second run sends nothing new.
 - `download` — download stock documents (announcements, investor presentations, concall transcripts, shareholding patterns) for the stocks in `config/stocks.csv` or a Markdown list. It starts one collection at once, then repeats every `scheduler.interval_minutes` and skips a cycle if the old one is still running. Use `download --once` for one cycle. Files go in `data/screener/company/<Stock_Name>/` and status lines go in `logs/batch-job-status.log`. Announcements use static rules from `config/announcement-rules.yaml`.
 - `run` — run the full cycle. A poll loop fetches Telegram/X posts every `schedule.poll_interval_seconds`, then a worker runs `ocr` (Telegram media posts), builds the digest, and sends it. A new post or a finished OCR run sends right away, so a post goes out in the same poll cycle. With no new work, digest and send run every `schedule.digest_interval_minutes`. The first cycle sends the whole unsent backlog in a burst (one send after another until none are left). The dashboard shows the latest new post titles and any ignored short post with its line count. When `[stocks] enabled = true`, the download scheduler runs in parallel (Screener download + company OCR). Polls and downloads do not overlap with their own previous run. Stop with Ctrl+C.
 
 Each command writes short log lines to stderr and to `data/signalfeed.log`. The file shows the command start, each poll, each OCR step, each send, and errors.
+
+The live dashboard shows the Telegram, Screener download, OCR pipeline, digest and send panels. The Screener download count goes up by one when each file is saved. During company OCR, the OCR panel shows file and page progress, plus one line per finished file with its failed page count (for example `VINCOFE concall.pdf: failed 2/10 pages`).
 
 ## Digest format
 
@@ -184,6 +192,21 @@ One line per item, four fields:
 - Description: text after the title, one line, cut at 300 characters with `...`. Left out when empty.
 - Media file name: `[image]` for photos, `[PDF] <name>` for PDFs, `[file] <name>` for other documents. Left out for text posts.
 - Source: the post link. Telegram: `https://t.me/...`. X: `https://x.com/...`.
+
+For a PDF item, the digest adds a short parsing report under the item. A passing file shows one line:
+
+```text
+   OCR: passed (12 pages)
+```
+
+A file with issues shows the page count and one line per page that did not end as `PARSED`:
+
+```text
+   OCR: 12 pages, 7 with issues
+   page 3: MANUAL_REVIEW (gate: RETRY [low_words])
+```
+
+Up to 5 issue pages are shown, then `+N more page(s) with issues`.
 
 Each Telegram message is at most 4096 characters. Extra items go to a new message.
 

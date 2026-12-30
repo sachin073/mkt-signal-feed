@@ -71,7 +71,7 @@ class PageReportTest(unittest.TestCase):
                         "docling_standard",
                         30,
                         gate_status="RETRY",
-                        gate_rules=("low_text_lines",),
+                        gate_rules=("low_words",),
                     ),
                     PageStep(
                         PAGE_FAILED,
@@ -79,7 +79,7 @@ class PageReportTest(unittest.TestCase):
                         reason="vision API returned HTTP 500",
                     ),
                 ),
-                review_reason="low_text_lines; cloud_vlm: vision API returned HTTP 500",
+                review_reason="low_words; cloud_vlm: vision API returned HTTP 500",
             ),
         ]
         report = build_report("@alpha_stocks 1", "deck.pdf", pages)
@@ -102,7 +102,7 @@ class PageReportTest(unittest.TestCase):
         )
         self.assertIn(
             "page 004: PENDING -> RETRY (docling_standard, 30 chars; "
-            "gate: RETRY [low_text_lines]) -> FAILED (cloud_vlm, "
+            "gate: RETRY [low_words]) -> FAILED (cloud_vlm, "
             "reason: vision API returned HTTP 500; gate: -) -> MANUAL_REVIEW",
             lines,
         )

@@ -58,12 +58,13 @@ page_workers = 4
 # Zero-LLM quality gate after every extraction step. OpenCV + rules only.
 # A page that fails the gate goes to the fallbacks below, or to manual review.
 enabled = true
-# Fewer meaningful text lines than this: RETRY.
-min_text_lines = 10
-# A markdown table with fewer extracted rows than this: RETRY.
-min_table_rows = 1
-# Empty table cell ratio above this (when a table exists): RETRY.
-max_empty_table_cell_ratio = 0.35
+# Document types the gate runs on. Other files get 'gate: off'.
+# Values: investor_presentation, concall_transcript, shareholding,
+# announcement, other.
+doc_types = ["investor_presentation"]
+# Fewer words than this (split on spaces): RETRY. Skipped on the first
+# and last page of a file.
+min_words = 100
 # High dark pixel ratio with fewer words than high_visual_max_words: RETRY.
 high_dark_pixel_ratio = 0.15
 high_visual_max_words = 20

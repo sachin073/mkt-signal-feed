@@ -184,7 +184,7 @@ class ChainOcrTest(unittest.TestCase):
         context = _PageContext(
             quality=QualityGateConfig(
                 enabled=True,
-                min_text_lines=3,
+                min_words=3,
                 high_dark_pixel_ratio=1.0,
                 large_graphic_area_ratio=1.0,
             ),
@@ -203,7 +203,7 @@ class ChainOcrTest(unittest.TestCase):
             "signalfeed.services.ocr.measure_image",
             return_value=metrics,
         ):
-            result = _process_page(1, Path("page_001.pdf"), context)
+            result = _process_page(2, Path("page_002.pdf"), context, 3)
         self.assertEqual(calls, [LOCAL_METHOD, LLAMA_PARSE_METHOD])
         self.assertEqual(result.state, PAGE_PARSED)
         self.assertEqual(result.method, LLAMA_PARSE_METHOD)

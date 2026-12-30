@@ -13,7 +13,7 @@ import threading
 import warnings
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from signalfeed.config import FallbackConfig, LlamaParseConfig, QualityGateConfig
@@ -35,6 +35,10 @@ from signalfeed.services.pdf_pages import (
     build_report,
     split_pdf_to_pages,
 )
+from signalfeed.services.markdown_clean import (
+    clean_markdown,
+    front_matter_fields,
+)
 from signalfeed.services.transcript import separate_speaker_turns
 from signalfeed.services.quality_gate import (
     GATE_BLANK,
@@ -45,6 +49,7 @@ from signalfeed.services.quality_gate import (
     GateResult,
     ImageMetrics,
     evaluate_gate,
+    gate_config_for_file,
     load_page_image,
     measure_image,
 )
@@ -262,7 +267,10 @@ def _page_paths(dest: Path, media_dir: Path, post: RawPost) -> list[Path]:
 
 
 def process_page(
-    page_number: int, page_path: Path, context: _PageContext
+    page_number: int,
+    page_path: Path,
+    context: _PageContext,
+    total_pages: int = 1,
 ) -> PageResult:
     quality = context.quality
     steps: list[PageStep] = []
@@ -284,7 +292,9 @@ def process_page(
                 image_error = str(exc) or type(exc).__name__
         if image_metrics is None:
             return GateResult(GATE_UNAVAILABLE)
-        return evaluate_gate(text, image_metrics, quality)
+        return evaluate_gate(
+            text, image_metrics, quality, page_number, total_pages
+        )
 
     # Step 1: Docling standard extraction.
     docling_text = ""
@@ -415,16 +425,17 @@ def process_pages(
     if not tasks:
         return []
     workers = max(1, page_workers)
+    total_pages = len(page_paths)
     if workers == 1:
         results: list[PageResult] = []
         for number, path in tasks:
-            results.append(process_page(number, path, context))
+            results.append(process_page(number, path, context, total_pages))
             if on_page_done is not None:
                 on_page_done()
         return results
     pool = get_ocr_executor(workers, name="telegram")
     futures = {
-        pool.submit(process_page, number, path, context): index
+        pool.submit(process_page, number, path, context, total_pages): index
         for index, (number, path) in enumerate(tasks)
     }
     ordered: list[PageResult | None] = [None] * len(tasks)
@@ -500,7 +511,12 @@ def run_ocr(
             client.download_file(file_path, dest)  # type: ignore[attr-defined]
             logger.info("ocr: (%s) extracting text", label)
             page_paths = _page_paths(dest, media_dir, post)
-            results = process_pages(page_paths, page_workers, context)
+            file_name = post.file_name or dest.name
+            file_context = replace(
+                context,
+                quality=gate_config_for_file(quality, file_name),
+            )
+            results = process_pages(page_paths, page_workers, file_context)
             report = build_report(
                 label, post.file_name or dest.name, results
             )
@@ -525,8 +541,12 @@ def run_ocr(
                 page for page in results if page.state == PAGE_PARSED
             ]
             text_pages = [page for page in results if page.text]
-            raw_text = "\n\n".join(page.text for page in text_pages)
-            first = _first_line(raw_text)
+            text = clean_markdown(
+                [page.text for page in text_pages],
+                file_name=file_name,
+                caption=post.text,
+            )
+            first = _first_line(text)
             if not first:
                 raise ValueError("no text found in file")
             suffix = (
@@ -534,7 +554,6 @@ def run_ocr(
                 if any(page.suffix == ".md" for page in text_pages)
                 else ".txt"
             )
-            text = _clean_text(raw_text)
             saved_text = text[:MAX_SAVED_OCR_CHARS]
             note = ""
             if len(text) > MAX_SAVED_OCR_CHARS:
@@ -543,7 +562,12 @@ def run_ocr(
                 )
                 logger.warning("ocr: (%s) %s", label, note)
             store.save_ocr_text(
-                post.channel, post.message_id, saved_text, note, suffix=suffix
+                post.channel,
+                post.message_id,
+                saved_text,
+                note,
+                suffix=suffix,
+                extra_fields=front_matter_fields(file_name, saved_text),
             )
             processed += 1
             logger.info(

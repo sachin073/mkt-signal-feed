@@ -149,6 +149,7 @@ class CompanyDownloader:
         now: datetime | None = None,
         listener: DownloadProgressListener | None = None,
     ) -> None:
+        self._listener = listener or NullDownloadProgress()
         self._source = source
         self._client = client
         self._rules = rules
