@@ -282,6 +282,7 @@ class VisionFallback:
         existing_text: str = "",
         page_path: Path | None = None,
     ) -> FallbackResult:
+        google = self.method == GOOGLE_METHOD
         prompt = self._config.prompt
         if not prompt:
             raise ConfigError(

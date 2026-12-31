@@ -128,8 +128,8 @@ models = [
 api_key_env = "GOOGLE_AI_API_KEY"
 timeout_seconds = 120
 max_output_tokens = 2500
-# Prompt sent with every Google model call. Leave empty to use the built-in
-# prompt. Gemma adds Mermaid diagrams, so the prompt says not to add them.
+# Prompt sent with every Google model call. Must not be empty.
+# Gemma adds Mermaid diagrams, so the prompt says not to add them.
 prompt = """Convert this presentation slide image into clean, flat Markdown optimized for 1-slide-per-chunk RAG ingestion. Return Markdown only.
 
 ### Output & Chunking Structure
