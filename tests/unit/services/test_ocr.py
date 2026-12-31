@@ -10,6 +10,7 @@ from signalfeed.persistence.store import Store
 from signalfeed.services.digest import build_digest
 from signalfeed.services.fallback import (
     CLOUD_METHOD,
+    GOOGLE_METHOD,
     LLAMA_PARSE_METHOD,
     LOCAL_METHOD,
     FallbackResult,
@@ -162,6 +163,56 @@ class OcrTest(unittest.TestCase):
                 )
 
 
+class PresentationOcrTest(unittest.TestCase):
+    def test_presentation_skips_docling_and_uses_google(self) -> None:
+        calls: list[str] = []
+
+        class FakeGoogle:
+            method = GOOGLE_METHOD
+            max_attempts = 3
+            error_wait_seconds = 30
+
+            def extract(
+                self,
+                image: object,
+                existing_text: str = "",
+                page_path: Path | None = None,
+            ) -> FallbackResult:
+                calls.append(GOOGLE_METHOD)
+                return FallbackResult(
+                    GOOGLE_METHOD, text="Q2 FY27 highlights\nProfit up 12%"
+                )
+
+        context = _PageContext(
+            quality=QualityGateConfig(
+                enabled=True,
+                min_words=3,
+                high_dark_pixel_ratio=1.0,
+                large_graphic_area_ratio=1.0,
+                presentation=True,
+            ),
+            local=None,
+            google=FakeGoogle(),
+            presentation=True,
+        )
+        metrics = ImageMetrics(0.0, 1.0, 0, 0, 0, 0.0)
+        with mock.patch(
+            "signalfeed.services.ocr.extract_document_text",
+        ) as docling, mock.patch(
+            "signalfeed.services.ocr.load_page_image",
+            return_value=object(),
+        ), mock.patch(
+            "signalfeed.services.ocr.measure_image",
+            return_value=metrics,
+        ):
+            result = _process_page(2, Path("slide.pdf"), context, 3)
+        docling.assert_not_called()
+        self.assertEqual(calls, [GOOGLE_METHOD])
+        self.assertEqual(result.state, PAGE_PARSED)
+        self.assertEqual(result.method, GOOGLE_METHOD)
+        self.assertEqual(result.text, "Q2 FY27 highlights\nProfit up 12%")
+
+
 class ChainOcrTest(unittest.TestCase):
     def test_llama_parse_runs_between_local_and_cloud(self) -> None:
         calls: list[str] = []
@@ -207,6 +258,53 @@ class ChainOcrTest(unittest.TestCase):
         self.assertEqual(calls, [LOCAL_METHOD, LLAMA_PARSE_METHOD])
         self.assertEqual(result.state, PAGE_PARSED)
         self.assertEqual(result.method, LLAMA_PARSE_METHOD)
+        self.assertEqual(result.text, good_text)
+
+    def test_google_runs_before_llama_parse(self) -> None:
+        calls: list[str] = []
+
+        class FakeFallback:
+            def __init__(self, method: str, text: str) -> None:
+                self.method = method
+                self._text = text
+
+            def extract(
+                self,
+                image: object,
+                existing_text: str = "",
+                page_path: Path | None = None,
+            ) -> FallbackResult:
+                calls.append(self.method)
+                return FallbackResult(self.method, text=self._text)
+
+        good_text = "line one\nline two\nline three"
+        context = _PageContext(
+            quality=QualityGateConfig(
+                enabled=True,
+                min_words=3,
+                high_dark_pixel_ratio=1.0,
+                large_graphic_area_ratio=1.0,
+            ),
+            local=None,
+            llamaparse=FakeFallback(LLAMA_PARSE_METHOD, good_text),
+            google=FakeFallback(GOOGLE_METHOD, good_text),
+            cloud=FakeFallback(CLOUD_METHOD, good_text),
+        )
+        metrics = ImageMetrics(0.0, 1.0, 0, 0, 0, 0.0)
+        with mock.patch(
+            "signalfeed.services.ocr.extract_document_text",
+            return_value=("tiny", ".md"),
+        ), mock.patch(
+            "signalfeed.services.ocr.load_page_image",
+            return_value=object(),
+        ), mock.patch(
+            "signalfeed.services.ocr.measure_image",
+            return_value=metrics,
+        ):
+            result = _process_page(2, Path("page_002.pdf"), context, 3)
+        self.assertEqual(calls, [GOOGLE_METHOD])
+        self.assertEqual(result.state, PAGE_PARSED)
+        self.assertEqual(result.method, GOOGLE_METHOD)
         self.assertEqual(result.text, good_text)
 
 

@@ -11,11 +11,16 @@ class OcrProgressTest(unittest.TestCase):
         progress.start(total_files=1, total_pages=10)
         progress.file_started("VINCOFE concall.pdf")
         progress.file_finished(
-            "VINCOFE concall.pdf", failed_pages=2, total_pages=10
+            "VINCOFE concall.pdf",
+            failed_pages=2,
+            total_pages=10,
+            failed_calls=3,
         )
         console = Console(record=True, width=120)
         console.print(progress.table())
-        self.assertIn("failed 2/10 pages", console.export_text())
+        text = console.export_text()
+        self.assertIn("failed 2/10 pages", text)
+        self.assertIn("error calls 3", text)
 
 
 if __name__ == "__main__":

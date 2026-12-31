@@ -13,6 +13,8 @@ import uuid
 from pathlib import Path
 
 PARSE_VERSION = "latest"
+DEFAULT_TIER = "cost_effective"
+ALLOWED_TIERS = {"cost_effective", "agentic", "agentic_plus"}
 MIME_TYPES = {
     ".pdf": "application/pdf",
     ".png": "image/png",
@@ -30,8 +32,19 @@ class LlamaParseError(RuntimeError):
     """Raised when a LlamaParse call fails."""
 
 
+def _safe_tier(tier: str) -> str:
+    """Use cost_effective unless the caller asks for an allowed tier."""
+    chosen = tier.strip().lower()
+    return chosen if chosen in ALLOWED_TIERS else DEFAULT_TIER
+
+
+def _configuration(tier: str) -> dict[str, object]:
+    """Build the v2 parse configuration. "fast" is never sent."""
+    return {"tier": _safe_tier(tier), "version": PARSE_VERSION}
+
+
 def _multipart_body(
-    file_path: Path, configuration: dict[str, str]
+    file_path: Path, configuration: dict[str, object]
 ) -> tuple[bytes, str]:
     boundary = f"----signalfeed{uuid.uuid4().hex}"
     mime_type = MIME_TYPES.get(file_path.suffix.lower(), "application/octet-stream")
@@ -66,14 +79,14 @@ class LlamaParseClient:
         *,
         base_url: str,
         api_key: str,
-        tier: str = "cost_effective",
+        tier: str = DEFAULT_TIER,
         timeout_seconds: int = 120,
         max_wait_seconds: int = 300,
         poll_interval_seconds: float = 2.0,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self._api_key = api_key
-        self.tier = tier
+        self.tier = _safe_tier(tier)
         self.timeout_seconds = timeout_seconds
         self.max_wait_seconds = max_wait_seconds
         self.poll_interval_seconds = poll_interval_seconds
@@ -118,7 +131,7 @@ class LlamaParseClient:
 
     def _upload(self, file_path: Path) -> str:
         body_bytes, boundary = _multipart_body(
-            file_path, {"tier": self.tier, "version": PARSE_VERSION}
+            file_path, _configuration(self.tier)
         )
         body = self._request(
             "POST",

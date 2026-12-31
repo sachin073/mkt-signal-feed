@@ -9,7 +9,7 @@ These rules apply to every chat in the mkt-signal-feed project.
 5. Keep each file in simple English and short sentences.
 6. When a new file is created, tell the user its name and where it is.
 7. **Secrets guardrail:** never send a config value, token, key, password or `.env` content to an LLM. Send only names (for example `TELEGRAM_BOT_TOKEN`) when you talk about them. If a secret is needed for a task, ask the user for permission first and wait for a clear yes. In code, all LLM input must pass through `signalfeed.guardrail.prepare_llm_text()`.
-8. **No plain secrets in git:** never commit or push `.env`, `config.toml`, decrypted secret files, keys, tokens or passwords. The git hooks in `.githooks/` block commits and pushes when they find one. Enable them once with `git config core.hooksPath .githooks`.
+8. **No plain secrets in git:** never commit or push `.env`, decrypted secret files, keys, tokens or passwords. `config.toml` holds settings only and must not hold a secret. The git hooks in `.githooks/` block commits and pushes when they find one. They also scan `config.toml` and `.env.example` for plain secrets. Enable them once with `git config core.hooksPath .githooks`.
 9. **Clean code:** follow `AGENTS.md` for small files, package grouping, sensible names, testing the critical path only, and no negative tests.
 
 ## Environment: Linux Ubuntu in WSL

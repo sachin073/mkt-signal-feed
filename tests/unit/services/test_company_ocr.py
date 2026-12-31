@@ -25,7 +25,10 @@ class CompanyOcrTest(unittest.TestCase):
                 PAGE_PARSED,
                 "docling_standard",
                 chars=40,
-                text="# VINCOFE\n\nQ2 revenue up 10 percent",
+                text=(
+                    "# VINCOFE\n\nQ2 revenue up 10 percent and margins "
+                    "improved by 120 basis points this quarter."
+                ),
                 suffix=".md",
                 steps=(
                     PageStep(

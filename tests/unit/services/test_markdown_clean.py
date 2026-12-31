@@ -3,6 +3,7 @@ import unittest
 from signalfeed.services.markdown_clean import (
     clean_markdown,
     front_matter_fields,
+    is_short_passed_page,
 )
 
 
@@ -103,6 +104,83 @@ class MarkdownCleanTest(unittest.TestCase):
         self.assertEqual(fields["source_type"], "research_report")
         self.assertEqual(fields["quarter"], "Q3 FY25")
         self.assertEqual(fields["title"], "Q3 FY25 Results")
+
+
+    def test_presentation_pages_get_horizontal_rule(self) -> None:
+        pages = [
+            "## Q3 FY25 Highlights\n\nRevenue rose 18 percent this quarter.\n",
+            "## Growth Drivers\n\nNew plants start in the next quarter.\n",
+        ]
+        text = clean_markdown(
+            pages, file_name="POLYMED_investor_presentation.pdf"
+        )
+        fields = front_matter_fields(
+            "POLYMED_investor_presentation.pdf", text
+        )
+        self.assertEqual(fields["doc_type"], "ppt")
+        self.assertIn(
+            "Revenue rose 18 percent this quarter.\n\n---\n\n## Growth Drivers",
+            text,
+        )
+        self.assertEqual(text.count("\n\n---\n\n"), 1)
+
+    def test_presentation_keeps_table_and_line_breaks(self) -> None:
+        page = (
+            "## Segmental Revenue Mix\n\n"
+            "| Particulars | FY23 | FY24 |\n"
+            "|-------------|------|------|\n"
+            "| Renal | 76 | 94 |\n"
+            "\n"
+            "Owner: slide team\n\n"
+            "Presenter: sales head\n\n"
+            "Safety IV Cannula\n"
+            "Prefilled Saline Syringe\n"
+        )
+        text = clean_markdown(
+            [page], file_name="POLYMED_investor_presentation.pdf"
+        )
+        self.assertIn(
+            "| Particulars | FY23 | FY24 |\n"
+            "|-------------|------|------|\n"
+            "| Renal | 76 | 94 |",
+            text,
+        )
+        self.assertIn("Owner: slide team", text)
+        self.assertIn("Safety IV Cannula\n\nPrefilled Saline Syringe", text)
+        self.assertNotIn("**Owner:**", text)
+
+    def test_presentation_fixes_glued_numbers_and_repeats(self) -> None:
+        page = (
+            "## Moving up the value Chain\n\n"
+            "Launched DES in India in2025\n\n"
+            "a2000 patient clinical trial\n\n"
+            "Employees R&D (5) & KOL (50+)\n\n"
+            "Employees R&amp;D (5) & KOL (50+)\n\n"
+            "# basis consolidated financial statements\n"
+        )
+        text = clean_markdown(
+            [page], file_name="POLYMED_investor_presentation.pdf"
+        )
+        self.assertIn("Launched DES in India in 2025", text)
+        self.assertIn("a 2000 patient clinical trial", text)
+        self.assertEqual(
+            text.count("Employees R&D (5) & KOL (50+)"), 1
+        )
+        self.assertIn("basis consolidated financial statements", text)
+        self.assertNotIn("# basis", text)
+
+    def test_short_passed_page_is_flagged(self) -> None:
+        self.assertTrue(
+            is_short_passed_page("Logo slide with five words", "PASS")
+        )
+        self.assertFalse(
+            is_short_passed_page(
+                "one two three four five six seven eight nine ten", "PASS"
+            )
+        )
+        self.assertFalse(
+            is_short_passed_page("Logo slide with five words", "OFF")
+        )
 
 
 if __name__ == "__main__":

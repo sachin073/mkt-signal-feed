@@ -12,11 +12,14 @@ from signalfeed.config import FallbackConfig, LlamaParseConfig, QualityGateConfi
 from signalfeed.persistence.company_store import sanitize_file_part, sanitize_stock_name
 from signalfeed.services.markdown_clean import (
     clean_markdown,
+    detect_presentation,
     format_front_matter,
     front_matter_fields,
+    is_short_passed_page,
 )
 from signalfeed.services.fallback import (
     CLOUD_METHOD,
+    GOOGLE_METHOD,
     LOCAL_METHOD,
     LlamaParseFallback,
     VisionFallback,
@@ -32,6 +35,7 @@ from signalfeed.services.pdf_pages import (
     PAGE_PARSED,
     PageResult,
     build_report,
+    count_failed_calls,
     split_pdf_to_pages,
 )
 from signalfeed.services.quality_gate import gate_config_for_file
@@ -49,6 +53,7 @@ class CompanyOcrResult:
     skipped: int
     review: int
     lines: tuple[str, ...] = ()
+    failed_calls: int = 0
 
 
 def _first_line(text: str) -> str:
@@ -65,6 +70,7 @@ def _build_context(
     quality: QualityGateConfig | None,
     fallback_local: FallbackConfig | None,
     fallback_llamaparse: LlamaParseConfig | None,
+    fallback_google: FallbackConfig | None,
     fallback_cloud: FallbackConfig | None,
 ) -> PageContext:
     quality = quality or QualityGateConfig()
@@ -78,13 +84,22 @@ def _build_context(
         if fallback_llamaparse and fallback_llamaparse.enabled
         else None
     )
+    google = (
+        VisionFallback(GOOGLE_METHOD, fallback_google)
+        if fallback_google and fallback_google.enabled
+        else None
+    )
     cloud = (
         VisionFallback(CLOUD_METHOD, fallback_cloud)
         if fallback_cloud and fallback_cloud.enabled
         else None
     )
     return PageContext(
-        quality=quality, local=local, llamaparse=llamaparse, cloud=cloud
+        quality=quality,
+        local=local,
+        llamaparse=llamaparse,
+        google=google,
+        cloud=cloud,
     )
 
 
@@ -159,7 +174,11 @@ def _finish_document(
     (report_dir / f"company_{safe_stock}_{stem}.md").write_text(
         report, encoding="utf-8"
     )
-    text_pages = [page for page in results if page.text]
+    text_pages = [
+        page
+        for page in results
+        if page.text and not is_short_passed_page(page.text, page.gate_status)
+    ]
     text = clean_markdown(
         [page.text for page in text_pages], file_name=path.name
     )
@@ -197,6 +216,7 @@ def run_company_ocr(
     quality: QualityGateConfig | None = None,
     fallback_local: FallbackConfig | None = None,
     fallback_llamaparse: LlamaParseConfig | None = None,
+    fallback_google: FallbackConfig | None = None,
     fallback_cloud: FallbackConfig | None = None,
     force: bool = False,
     progress: object | None = None,
@@ -208,9 +228,13 @@ def run_company_ocr(
     When progress is given, it shows file and page progress.
     """
     context = _build_context(
-        quality, fallback_local, fallback_llamaparse, fallback_cloud
+        quality,
+        fallback_local,
+        fallback_llamaparse,
+        fallback_google,
+        fallback_cloud,
     )
-    processed = failed = skipped = review_total = 0
+    processed = failed = skipped = review_total = failed_calls = 0
     lines: list[str] = []
     pending: list[tuple[str, Path]] = []
     for stock, path in _iter_documents(company_dir):
@@ -245,6 +269,13 @@ def run_company_ocr(
         progress.start(len(pending), total_pages)  # type: ignore[attr-defined]
     workers = max(1, page_workers)
     pool = get_ocr_executor(workers, name="screener")
+    # Presentation files skip Docling and use Google only. Give them enough
+    # workers for all parallel Google calls, in a separate pool.
+    google_pool = pool
+    if context.google is not None:
+        capacity = context.google.parallel_capacity
+        if capacity > workers:
+            google_pool = get_ocr_executor(capacity, name="screener-google")
     try:
         submitted: list[
             tuple[str, Path, list[Path], list[object]]
@@ -253,9 +284,15 @@ def run_company_ocr(
             file_context = replace(
                 context,
                 quality=gate_config_for_file(context.quality, path.name),
+                presentation=detect_presentation(path.name),
+            )
+            file_pool = (
+                google_pool
+                if file_context.presentation and context.google is not None
+                else pool
             )
             futures = [
-                pool.submit(
+                file_pool.submit(
                     process_page,
                     number,
                     page_path,
@@ -278,12 +315,14 @@ def run_company_ocr(
                 progress.file_started(label)  # type: ignore[attr-defined]
             done_pages = 0
             results: list[PageResult] = []
+            file_failed_calls = 0
             try:
                 for future in futures:
                     results.append(future.result())  # type: ignore[arg-type]
                     done_pages += 1
                     if progress is not None:
                         progress.page_done()  # type: ignore[attr-defined]
+                file_failed_calls = count_failed_calls(results)
                 first, review_items = _finish_document(
                     stock, path, results, report_dir
                 )
@@ -293,6 +332,7 @@ def run_company_ocr(
                 lines.append(f"{label}: OCR failed: {exc}")
                 continue
             finally:
+                failed_calls += file_failed_calls
                 if progress is not None:
                     progress.pages_done(  # type: ignore[attr-defined]
                         len(page_paths) - done_pages
@@ -301,7 +341,10 @@ def run_company_ocr(
                         1 for page in results if page.state != PAGE_PARSED
                     ) + (len(page_paths) - len(results))
                     progress.file_finished(  # type: ignore[attr-defined]
-                        label, failed_pages, len(page_paths)
+                        label,
+                        failed_pages,
+                        len(page_paths),
+                        file_failed_calls,
                     )
             _write_review_items(
                 review_path, stock, path.name, review_items
@@ -314,9 +357,11 @@ def run_company_ocr(
                 continue
             processed += 1
             logger.info(
-                "company ocr: (%s) done, %d manual review page(s)",
+                "company ocr: (%s) done, %d manual review page(s), "
+                "%d failed call(s)",
                 label,
                 len(review_items),
+                file_failed_calls,
             )
             lines.append(f"{label}: {first}")
     finally:
@@ -328,4 +373,5 @@ def run_company_ocr(
         skipped=skipped,
         review=review_total,
         lines=tuple(lines),
+        failed_calls=failed_calls,
     )

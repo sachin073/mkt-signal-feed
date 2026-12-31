@@ -1,8 +1,8 @@
 """Download PDF and image posts and extract their text with Docling + RapidOCR.
 
 Each page goes through a quality gate (OpenCV + rules, no LLM). Pages that
-fail the gate go to the local VLM, then LlamaParse, then the cloud VLM when
-configured. Unresolved pages go to the manual review queue.
+fail the gate go to the local VLM, then Google, then LlamaParse, then the
+cloud VLM when configured. Unresolved pages go to the manual review queue.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 import warnings
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -21,6 +22,7 @@ from signalfeed.models import RawPost
 from signalfeed.persistence.store import Store
 from signalfeed.services.fallback import (
     CLOUD_METHOD,
+    GOOGLE_METHOD,
     LOCAL_METHOD,
     LlamaParseFallback,
     VisionFallback,
@@ -33,11 +35,14 @@ from signalfeed.services.pdf_pages import (
     PageResult,
     PageStep,
     build_report,
+    count_failed_calls,
     split_pdf_to_pages,
 )
 from signalfeed.services.markdown_clean import (
     clean_markdown,
+    detect_presentation,
     front_matter_fields,
+    is_short_passed_page,
 )
 from signalfeed.services.transcript import separate_speaker_turns
 from signalfeed.services.quality_gate import (
@@ -104,6 +109,7 @@ class OcrResult:
     failed: int
     lines: tuple[str, ...] = ()
     review: int = 0
+    failed_calls: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,7 +117,9 @@ class PageContext:
     quality: QualityGateConfig
     local: VisionFallback | None
     llamaparse: LlamaParseFallback | None = None
+    google: VisionFallback | None = None
     cloud: VisionFallback | None = None
+    presentation: bool = False
 
 
 _PageContext = PageContext
@@ -296,6 +304,87 @@ def process_page(
             text, image_metrics, quality, page_number, total_pages
         )
 
+    # Presentation files skip Docling and use only Google. A gate failure is
+    # retried at once. An API error waits before the next try.
+    if context.presentation and context.google is not None:
+        google = context.google
+        chosen_text = ""
+        review_reasons: list[str] = []
+        resolved = False
+        for attempt in range(1, google.max_attempts + 1):
+            if image is None and not image_loaded:
+                image_loaded = True
+                try:
+                    image = load_page_image(page_path)
+                    image_metrics = measure_image(image)
+                except Exception as exc:
+                    image_error = str(exc) or type(exc).__name__
+            if image is None:
+                review_reasons.append(
+                    f"page image unreadable: {image_error or 'unknown error'}"
+                )
+                break
+            result = google.extract(image, "", page_path)
+            if result.error:
+                steps.append(
+                    PageStep(PAGE_FAILED, google.method, 0, result.error)
+                )
+                review_reasons.append(f"{google.method}: {result.error}")
+                if attempt < google.max_attempts and google.error_wait_seconds:
+                    time.sleep(google.error_wait_seconds)
+                continue
+            fallback_text = prepare_page_text(result.text)
+            fallback_gate = gate_for(fallback_text)
+            if not _first_line(fallback_text):
+                steps.append(
+                    PageStep(
+                        PAGE_EMPTY,
+                        google.method,
+                        0,
+                        "no text found",
+                        fallback_gate.status,
+                        fallback_gate.triggered_rules,
+                    )
+                )
+                review_reasons.append(f"{google.method}: no text found")
+                continue
+            steps.append(
+                PageStep(
+                    PAGE_PARSED,
+                    google.method,
+                    len(fallback_text),
+                    "",
+                    fallback_gate.status,
+                    fallback_gate.triggered_rules,
+                )
+            )
+            chosen_text = fallback_text
+            if fallback_gate.status in (GATE_PASS, GATE_OFF, GATE_UNAVAILABLE):
+                review_reasons.clear()
+                resolved = True
+                break
+            review_reasons.extend(
+                f"{google.method}: {rule}"
+                for rule in fallback_gate.triggered_rules
+            )
+        final_state = PAGE_PARSED if resolved else PAGE_MANUAL_REVIEW
+        review_reason = (
+            "; ".join(review_reasons)
+            if final_state == PAGE_MANUAL_REVIEW
+            else ""
+        )
+        return PageResult(
+            page_number,
+            page_path,
+            final_state,
+            google.method,
+            chars=len(chosen_text),
+            text=chosen_text,
+            suffix=".md" if chosen_text else "",
+            steps=tuple(steps),
+            review_reason=review_reason,
+        )
+
     # Step 1: Docling standard extraction.
     docling_text = ""
     docling_suffix = ""
@@ -340,7 +429,12 @@ def process_page(
     elif gate_blocks:
         review_reasons.extend(docling_gate.triggered_rules)
         resolved = False
-        for fallback in (context.local, context.llamaparse, context.cloud):
+        for fallback in (
+            context.local,
+            context.google,
+            context.llamaparse,
+            context.cloud,
+        ):
             if fallback is None:
                 continue
             if image is None:
@@ -433,7 +527,13 @@ def process_pages(
             if on_page_done is not None:
                 on_page_done()
         return results
-    pool = get_ocr_executor(workers, name="telegram")
+    pool_name = "telegram"
+    if context.presentation and context.google is not None:
+        capacity = context.google.parallel_capacity
+        if capacity > workers:
+            workers = capacity
+            pool_name = "telegram-google"
+    pool = get_ocr_executor(workers, name=pool_name)
     futures = {
         pool.submit(process_page, number, path, context, total_pages): index
         for index, (number, path) in enumerate(tasks)
@@ -460,13 +560,14 @@ def run_ocr(
     quality: QualityGateConfig | None = None,
     fallback_local: FallbackConfig | None = None,
     fallback_llamaparse: LlamaParseConfig | None = None,
+    fallback_google: FallbackConfig | None = None,
     fallback_cloud: FallbackConfig | None = None,
 ) -> OcrResult:
     """Download media posts and extract their text.
 
     PDFs are split into page PDFs. Pages run in parallel. Every page goes
     through the quality gate. Pages flagged by the gate try the local VLM,
-    then LlamaParse, then the cloud VLM, when enabled. Pages that stay
+    then Google, then LlamaParse, then the cloud VLM, when enabled. Pages that stay
     unresolved go to the manual review queue. By default, only posts with no
     OCR text are processed. With force=True, every media post is processed.
     """
@@ -481,13 +582,22 @@ def run_ocr(
         if fallback_llamaparse and fallback_llamaparse.enabled
         else None
     )
+    google = (
+        VisionFallback(GOOGLE_METHOD, fallback_google)
+        if fallback_google and fallback_google.enabled
+        else None
+    )
     cloud = (
         VisionFallback(CLOUD_METHOD, fallback_cloud)
         if fallback_cloud and fallback_cloud.enabled
         else None
     )
     context = PageContext(
-        quality=quality, local=local, llamaparse=llamaparse, cloud=cloud
+        quality=quality,
+        local=local,
+        llamaparse=llamaparse,
+        google=google,
+        cloud=cloud,
     )
     media_dir.mkdir(parents=True, exist_ok=True)
     posts = store.posts_with_media() if force else store.posts_missing_ocr()
@@ -497,6 +607,7 @@ def run_ocr(
     processed = 0
     failed = 0
     review_total = 0
+    failed_calls = 0
     lines: list[str] = []
     for post in posts:
         label = f"{post.channel} {post.message_id}"
@@ -514,9 +625,11 @@ def run_ocr(
             file_name = post.file_name or dest.name
             file_context = replace(
                 context,
-                quality=gate_config_for_file(quality, file_name),
+                quality=gate_config_for_file(quality, file_name, post.text),
+                presentation=detect_presentation(file_name, post.text),
             )
             results = process_pages(page_paths, page_workers, file_context)
+            failed_calls += count_failed_calls(results)
             report = build_report(
                 label, post.file_name or dest.name, results
             )
@@ -540,7 +653,12 @@ def run_ocr(
             parsed_pages = [
                 page for page in results if page.state == PAGE_PARSED
             ]
-            text_pages = [page for page in results if page.text]
+            text_pages = [
+                page
+                for page in results
+                if page.text
+                and not is_short_passed_page(page.text, page.gate_status)
+            ]
             text = clean_markdown(
                 [page.text for page in text_pages],
                 file_name=file_name,
@@ -586,14 +704,17 @@ def run_ocr(
             logger.error("ocr: (%s) failed: %s", label, exc)
             lines.append(f"{label}: OCR failed: {exc}")
     logger.info(
-        "ocr: processed %d, failed %d, manual review pages %d",
+        "ocr: processed %d, failed %d, manual review pages %d, "
+        "failed calls %d",
         processed,
         failed,
         review_total,
+        failed_calls,
     )
     return OcrResult(
         processed=processed,
         failed=failed,
         lines=tuple(lines),
         review=review_total,
+        failed_calls=failed_calls,
     )

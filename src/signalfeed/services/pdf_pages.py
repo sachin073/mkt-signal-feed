@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from pathlib import Path
+
+_RENDER_LOCK = threading.Lock()
 
 PAGE_PENDING = "PENDING"
 PAGE_RETRY = "RETRY"
@@ -65,6 +68,11 @@ class PageResult:
     steps: tuple[PageStep, ...] = ()
     review_reason: str = ""
 
+    @property
+    def gate_status(self) -> str:
+        """Gate result of the last step, empty when no step ran."""
+        return self.steps[-1].gate_status if self.steps else ""
+
     def report_line(self) -> str:
         if self.steps:
             chain = " -> ".join(step.label() for step in self.steps)
@@ -87,11 +95,12 @@ def count_pdf_pages(pdf_path: Path) -> int:
     """Return the number of pages in a PDF file."""
     import pypdfium2 as pdfium
 
-    source = pdfium.PdfDocument(str(pdf_path))
-    try:
-        return len(source)
-    finally:
-        source.close()
+    with _RENDER_LOCK:
+        source = pdfium.PdfDocument(str(pdf_path))
+        try:
+            return len(source)
+        finally:
+            source.close()
 
 
 def split_pdf_to_pages(pdf_path: Path, pages_dir: Path) -> list[Path]:
@@ -99,21 +108,32 @@ def split_pdf_to_pages(pdf_path: Path, pages_dir: Path) -> list[Path]:
     import pypdfium2 as pdfium
 
     pages_dir.mkdir(parents=True, exist_ok=True)
-    source = pdfium.PdfDocument(str(pdf_path))
     paths: list[Path] = []
-    try:
-        for index in range(len(source)):
-            page_path = pages_dir / f"page_{index + 1:03d}.pdf"
-            page_pdf = pdfium.PdfDocument.new()
-            try:
-                page_pdf.import_pages(source, pages=[index])
-                page_pdf.save(str(page_path))
-            finally:
-                page_pdf.close()
-            paths.append(page_path)
-    finally:
-        source.close()
+    with _RENDER_LOCK:
+        source = pdfium.PdfDocument(str(pdf_path))
+        try:
+            for index in range(len(source)):
+                page_path = pages_dir / f"page_{index + 1:03d}.pdf"
+                page_pdf = pdfium.PdfDocument.new()
+                try:
+                    page_pdf.import_pages(source, pages=[index])
+                    page_pdf.save(str(page_path))
+                finally:
+                    page_pdf.close()
+                paths.append(page_path)
+        finally:
+            source.close()
     return paths
+
+
+def count_failed_calls(pages: list[PageResult]) -> int:
+    """Count fallback calls that failed with an error status (for example HTTP 503)."""
+    return sum(
+        1
+        for page in pages
+        for step in page.steps
+        if step.state == PAGE_FAILED and step.method != "docling_standard"
+    )
 
 
 def build_report(label: str, file_name: str, pages: list[PageResult]) -> str:

@@ -27,12 +27,14 @@ class VisionClient:
         api_key: str = "",
         timeout_seconds: int = 120,
         max_output_tokens: int = 1500,
+        reasoning_effort: str | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.model = model
         self._api_key = api_key
         self.timeout_seconds = timeout_seconds
         self.max_output_tokens = max_output_tokens
+        self.reasoning_effort = reasoning_effort
 
     def ask_with_image(
         self,
@@ -45,7 +47,10 @@ class VisionClient:
         payload = {
             "model": self.model,
             "max_tokens": self.max_output_tokens,
-            "messages": [
+        }
+        if self.reasoning_effort:
+            payload["reasoning_effort"] = self.reasoning_effort
+        payload["messages"] = [
                 {
                     "role": "user",
                     "content": [
@@ -57,7 +62,6 @@ class VisionClient:
                     ],
                 }
             ],
-        }
         headers = {"Content-Type": "application/json"}
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"

@@ -1,10 +1,13 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 from signalfeed.config import ExecutionConfig, StockDownloadConfig
 from signalfeed.services.batch_download import run_download_cycle
+
+FIXED_NOW = datetime(2026, 12, 31, tzinfo=timezone.utc)
 
 SAMPLE_HTML = """
 <html><body>
@@ -60,7 +63,15 @@ class FakeClient:
 
 
 class CompanyDownloadTest(unittest.TestCase):
-    def _config(self, tmp: str, stocks_text: str = "stock\nTata Chemicals\n") -> StockDownloadConfig:
+    def _sample_html(self, doc_date: str) -> str:
+        return SAMPLE_HTML.replace("Nov 2026", doc_date)
+
+    def _config(
+        self,
+        tmp: str,
+        stocks_text: str = "stock\nTata Chemicals\n",
+        **overrides: int,
+    ) -> StockDownloadConfig:
         root = Path(tmp)
         stocks = root / "stocks.csv"
         stocks.write_text(stocks_text, encoding="utf-8")
@@ -82,6 +93,7 @@ class CompanyDownloadTest(unittest.TestCase):
             rules_file=rules,
             data_dir=root / "data/company",
             status_log=root / "logs/batch-job-status.log",
+            **overrides,
         )
 
     def test_cycle_downloads_filtered_documents_and_logs_status(self) -> None:
@@ -170,6 +182,104 @@ class CompanyDownloadTest(unittest.TestCase):
             ][-1]
             self.assertEqual(latest_announcement["downloaded"], 0)
             self.assertEqual(latest_announcement["existing"], 2)
+
+    def test_announcement_inside_lookback_days_is_downloaded(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = self._config(tmp, lookback_days=30)
+            company_url = "https://www.screener.in/company/TataChemicals/"
+            client = FakeClient({company_url: SAMPLE_HTML})
+            run_download_cycle(
+                config,
+                ExecutionConfig(batch_size=5, parallel_processing=True),
+                client=client,
+                now=FIXED_NOW,
+            )
+            self.assertIn(
+                "https://files.example.com/order.pdf", client.downloaded_urls
+            )
+
+    def test_announcement_outside_lookback_days_is_skipped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = self._config(tmp, lookback_days=5)
+            company_url = "https://www.screener.in/company/TataChemicals/"
+            client = FakeClient({company_url: SAMPLE_HTML})
+            run_download_cycle(
+                config,
+                ExecutionConfig(batch_size=5, parallel_processing=True),
+                client=client,
+                now=FIXED_NOW,
+            )
+            self.assertNotIn(
+                "https://files.example.com/order.pdf", client.downloaded_urls
+            )
+            lines = [
+                json.loads(line)
+                for line in Path(config.status_log)
+                .read_text(encoding="utf-8")
+                .splitlines()
+                if line.strip()
+            ]
+            announcement_log = next(
+                line
+                for line in lines
+                if line.get("type") == "ANNOUNCEMENT"
+                and line.get("stock") == "Tata Chemicals"
+            )
+            self.assertEqual(announcement_log["downloaded"], 0)
+            self.assertGreaterEqual(announcement_log["rules"].get("lookback", 0), 1)
+
+    def test_document_inside_quarter_lookback_is_downloaded(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = self._config(tmp, document_lookback_quarters=1)
+            company_url = "https://www.screener.in/company/TataChemicals/"
+            client = FakeClient({company_url: self._sample_html("Nov 2026")})
+            run_download_cycle(
+                config,
+                ExecutionConfig(batch_size=5, parallel_processing=True),
+                client=client,
+                now=FIXED_NOW,
+            )
+            self.assertIn(
+                "https://files.example.com/q2-ppt.pdf", client.downloaded_urls
+            )
+            self.assertIn(
+                "https://files.example.com/q2-transcript.pdf",
+                client.downloaded_urls,
+            )
+
+    def test_document_outside_quarter_lookback_is_skipped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = self._config(tmp, document_lookback_quarters=1)
+            company_url = "https://www.screener.in/company/TataChemicals/"
+            client = FakeClient({company_url: self._sample_html("Nov 2025")})
+            run_download_cycle(
+                config,
+                ExecutionConfig(batch_size=5, parallel_processing=True),
+                client=client,
+                now=FIXED_NOW,
+            )
+            self.assertNotIn(
+                "https://files.example.com/q2-ppt.pdf", client.downloaded_urls
+            )
+            self.assertNotIn(
+                "https://files.example.com/q2-transcript.pdf",
+                client.downloaded_urls,
+            )
+            lines = [
+                json.loads(line)
+                for line in Path(config.status_log)
+                .read_text(encoding="utf-8")
+                .splitlines()
+                if line.strip()
+            ]
+            presentation_log = next(
+                line
+                for line in lines
+                if line.get("type") == "PRESENTATION"
+                and line.get("stock") == "Tata Chemicals"
+            )
+            self.assertEqual(presentation_log["skipped"], 1)
+            self.assertEqual(presentation_log["downloaded"], 0)
 
     def test_batch_failure_is_isolated_from_other_companies(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

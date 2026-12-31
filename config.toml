@@ -1,0 +1,227 @@
+# Settings for the bot. Secrets go only in .env (see .env.example).
+# Never put a token, API key or password in this file.
+
+[telegram]
+# Official Telegram Bot API base URL. Keep the default for real use.
+# Tests point this to a local fake server.
+api_base = "https://api.telegram.org"
+
+[schedule]
+# How often the `run` command builds and sends a digest, in minutes.
+# It also sends right away when a new post arrives. 5 = every 5 minutes.
+digest_interval_minutes = 5
+# How often `run` polls Telegram/X for new posts, in seconds.
+# `run` also starts the stock download scheduler in parallel.
+poll_interval_seconds = 60
+
+[storage]
+# Folder for the data files, relative to the project root.
+data_dir = "data/store"
+
+[digest]
+# Target Telegram channel for the digest. Use @username or a numeric chat id.
+# The bot must be an admin in this channel.
+target_chat = "source"
+# Maximum items in one digest.
+max_items = 10
+# Maximum number of Telegram messages in one digest. Extra items wait for
+# the next send. Override per run with `send --max-messages N`.
+max_messages = 10
+
+[ignored]
+# Telegram posts whose OCR Markdown has fewer non-empty lines than min_lines
+# are kept out of the digest. The Markdown moves to data_dir.
+enabled = true
+min_lines = 50
+# Folder for moved Markdown files and the header index.
+data_dir = "data/ignored"
+# A file with one of these words is marked for review.
+keywords = ["recommend", "trade setup", "btst"]
+# Separate channel for headers of ignored files that match a keyword.
+# Leave empty to keep them local only.
+target_chat = "source"
+
+[ocr]
+# Extract text from PDF and image posts with Docling + RapidOCR.
+# Run `ocr` after `poll`. The `send` digest uses the text when a post has no caption.
+enabled = true
+# Files downloaded from Telegram are saved here, relative to the project root.
+media_dir = "data/telegram/media"
+# Number of page threads for OCR. Pages of all files run at the same time.
+# Each thread loads its own Docling model copy. On 8 CPU / 32 GB RAM try 4,
+# then 6 or 8. More workers use more RAM and share the GPU.
+page_workers = 4
+
+[ocr.quality]
+# Zero-LLM quality gate after every extraction step. OpenCV + rules only.
+# A page that fails the gate goes to the fallbacks below, or to manual review.
+enabled = false
+# Fewer words than this: RETRY. Skipped on the first and last page, and on
+# presentation files (PPT), because slides can be blank or image-only.
+min_words = 100
+# A markdown table with fewer extracted rows than this: RETRY.
+min_table_rows = 3
+# Empty table cell ratio above this (when a table exists): RETRY.
+max_empty_table_cell_ratio = 0.35
+# Ratio of very short lines (slide labels split from values) above this:
+# RETRY. A numeric table column with a text cell (for example "L66") also
+# gives RETRY.
+max_short_line_ratio = 0.6
+# Ratio of repeated lines on one page above this: RETRY.
+max_repeated_line_ratio = 0.1
+# High dark pixel ratio with fewer words than high_visual_max_words: RETRY.
+high_dark_pixel_ratio = 0.15
+high_visual_max_words = 20
+# Large dark graphic region with very few characters: RETRY.
+large_graphic_area_ratio = 0.10
+low_chars_for_visual = 50
+# A page with no text and almost no dark pixels is treated as blank (EMPTY).
+blank_dark_pixel_ratio = 0.002
+
+[ocr.fallback_local]
+# First step: local VLM (for example Granite Vision through Ollama).
+# Uses an OpenAI-compatible /chat/completions endpoint with an image input.
+# Optional API key: put LOCAL_VLM_API_KEY in .env (not needed for Ollama).
+enabled = false
+base_url = "http://127.0.0.1:11434/v1"
+model = "granite3.2-vision"
+timeout_seconds = 120
+max_output_tokens = 1500
+
+[ocr.fallback_llamaparse]
+# Third step: LlamaParse cloud document parser.
+# Uploads the page file and saves the Markdown reply.
+# Needs the API key in .env. The key name comes from api_key_env.
+enabled = false
+base_url = "https://api.cloud.llamaindex.ai"
+api_key_env = "LLAMA_CLOUD_API_KEY"
+# Parse tier: cost_effective (default) or agentic (stronger, slower).
+# "fast" is never used: it is changed to cost_effective.
+tier = "agentic"
+timeout_seconds = 120
+# How long to wait for one parse job, in seconds.
+max_wait_seconds = 300
+
+[ocr.fallback_google]
+# Second step: Google AI (Gemini) through its OpenAI-compatible endpoint.
+# Needs the API key in .env. The key name comes from api_key_env.
+enabled = true
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+# Model rotation. Calls use the first model with a free slot. When its
+# per-minute limit is full, calls go to the next model in parallel.
+# Each model has its own requests_per_minute limit (shared by all workers)
+# and its own parallel_requests limit (calls running at the same time).
+# With parallel_requests = 10 for both models, 20 calls can run at once.
+# If all models are full, calls wait for the first free slot or call end.
+# A plain model name uses the section-level requests_per_minute below.
+models = [
+  # Gemma 4 31B: image input. About 14k requests per day.
+  { name = "gemma-4-31b-it", requests_per_minute = 25, parallel_requests = 15 },
+  # Lite model: used when the first model is full or fails.
+  { name = "gemma-4-26b-a4b-it", requests_per_minute = 25, parallel_requests = 15 },
+]
+# More models to add later:
+# { name = "gemini-hydrogen", requests_per_minute = 10 }
+# { name = "gemini-helium", requests_per_minute = 10 }
+# { name = "gemini-3.6-flash", requests_per_minute = 10 }
+# { name = "gemini-3.8-flash", requests_per_minute = 10 }
+api_key_env = "GOOGLE_AI_API_KEY"
+timeout_seconds = 120
+max_output_tokens = 2500
+# Prompt sent with every Google model call. Must not be empty.
+# Gemma adds Mermaid diagrams, so the prompt says not to add them.
+prompt = """Convert this presentation slide image into clean, flat Markdown optimized for 1-slide-per-chunk RAG ingestion. Return Markdown only.
+
+### Output & Chunking Structure
+- Start the slide with a single level-1 heading (`# `) containing the exact slide title (or main topic for cover/divider slides). Do NOT use `##` or `###` subheadings anywhere in the output.
+- Immediately below the `# ` title, include a single context line if units, dates, or subtitles exist on the slide: `**Context:** <subtitle> | **Units:** <units>` (e.g., `Figs in Rs. Crs unless specified`).
+- Group distinct cards, columns, or visual sections using **bold labels** (`**Section or Card Title:**`) followed by bullet points, reading top-to-bottom, left-to-right within each card.
+- Omit decorative watermarks, repeated corner company logos, and standalone page numbers unless part of a title or footnote.
+
+### Tables, Charts & Visuals
+- **Tables:** Preserve all data tables as standard GitHub-Flavored Markdown tables. Flatten multi-level column headers into single descriptive headers (e.g., `Consolidated - Q2 FY27`, `Organic - YoY Growth %`).
+- **Charts & Graphs:** Convert bar charts, stacked bar charts, pie/donut charts, and trend lines into Markdown tables. Put the chart title in **bold** right above the table, and include clear columns for Category/Series, Period, Value, and Share/Growth % (if shown).
+- **Diagrams & Timelines:** Convert flywheels, value chains, and milestone timelines into structured bulleted lists or tables preserving sequence, dates, and metrics.
+
+### Accuracy & Formatting Rules
+- Keep all numbers, percentages, basis points (`bps`), currency symbols, and signs (including parentheses for negatives like `(85 bps)`) exactly as shown. Do not calculate, round, or guess missing values.
+- Place slide footnotes (`*`, `**`, `#`, `1`) at the bottom of the slide output under a `---` horizontal rule so they remain inside the same slide chunk.
+- Do not output `<thought>` tags, conversational filler, constraint checklists, Mermaid blocks, or outer ````markdown` code fences.
+"""
+# Default limit for a plain model name. Also kept for older configs.
+requests_per_minute = 15
+# Presentation files (PPT) skip Docling and use only Google. Tries per page
+# before the page goes to manual review.
+max_attempts = 3
+# Wait before retry after an API error such as HTTP 503, in seconds.
+error_wait_seconds = 2
+
+[ocr.fallback_cloud]
+# Last step: frontier cloud VLM (any OpenAI-compatible endpoint).
+# Needs the API key in .env. The key name comes from api_key_env.
+# If no fallback resolves a page, the page goes to data/store/review_queue.jsonl.
+enabled = false
+base_url = "https://api.openai.com/v1"
+model = ""
+api_key_env = "CLOUD_VLM_API_KEY"
+timeout_seconds = 120
+max_output_tokens = 1500
+
+[stocks]
+# Stock data downloader settings. The `download` command uses these values.
+# Turn the stock downloader on or off. The `download` command still works when off.
+enabled = true
+# Stock list file. CSV (column: stock) or Markdown bullets. Comments start with #.
+file = "config/stocks.csv"
+# Static announcement filter rules (YAML).
+rules_file = "config/announcement-rules.yaml"
+# Folder for downloaded company documents, relative to the project root.
+# Files go in data/screener/company/<Stock_Name>/. The folder is created when needed.
+data_dir = "data/screener/company"
+# Append-only batch job status log (JSON Lines).
+status_log = "logs/batch-job-status.log"
+# Screener base URL. Keep the default for real use; tests use a fake server.
+api_base = "https://www.screener.in"
+# Announcements only: look back this many days. An announcement with an
+# older date is skipped. An announcement with no date is not skipped.
+# 0 means no date cut-off.
+lookback_days = 1
+# Concall transcripts and investor presentations (PPT) only: look back this
+# many quarters from the current quarter. A file with an older reporting
+# quarter is skipped. The quarter comes from text like "Q2 FY26" on the
+# Screener page. If that text is missing, the date beside the file is used.
+# A file with no quarter and no date is still downloaded. 0 means no quarter
+# cut-off. Shareholding files and announcements do not use this setting.
+document_lookback_quarters = 1
+# HTTP request timeout in seconds.
+request_timeout_seconds = 30
+# Bounded retries for short network or server errors.
+max_retries = 3
+# Wait between retries in seconds.
+retry_backoff_seconds = 1.0
+# Maximum Screener requests per minute across all workers.
+requests_per_minute = 120
+
+[execution]
+# Number of companies processed at the same time in one batch.
+batch_size = 5
+# Run companies in a batch in parallel. false runs them one by one.
+parallel_processing = true
+
+[scheduler]
+# Start the first collection when `download` starts.
+run_on_startup = true
+# Repeat the collection every N minutes.
+interval_minutes = 60
+
+[twitter]
+# Read recent posts from X (Twitter) users with the official X API v2.
+# Needs a paid API bearer token in .env as TWITTER_BEARER_TOKEN=...
+# The bot token is still needed for poll and send.
+enabled = false
+# X API v2 base URL. Keep the default for real use; tests point this to a fake server.
+api_base = "https://api.x.com/2"
+# Handles to read. Write them without @.
+users = []
+# Posts to ask for per user in one poll. Range 5 to 100, default 10.
+max_results = 10

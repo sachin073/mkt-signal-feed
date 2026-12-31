@@ -7,6 +7,7 @@ It uses Python and OpenCV only. No LLM or VLM is called here.
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -16,6 +17,8 @@ from PIL import Image
 
 from signalfeed.config import QualityGateConfig
 from signalfeed.services.document_types import detect_document_type
+from signalfeed.services.markdown_clean import detect_presentation
+from signalfeed.services.page_structure import analyze_page_structure
 
 GATE_PASS = "PASS"
 GATE_RETRY = "RETRY"
@@ -23,8 +26,9 @@ GATE_BLANK = "BLANK"
 GATE_OFF = "OFF"
 GATE_UNAVAILABLE = "UNAVAILABLE"
 
-RENDER_DPI = 120
-MAX_IMAGE_SIDE = 1600
+_RENDER_LOCK = threading.Lock()
+RENDER_DPI = 220
+MAX_IMAGE_SIDE = 2600
 DARK_PIXEL_MAX = 128
 WHITE_PIXEL_MIN = 245
 NON_WHITE_MAX = 240
@@ -72,16 +76,19 @@ def load_page_image(page_path: Path) -> Image.Image:
     if page_path.suffix.lower() == ".pdf":
         import pypdfium2 as pdfium
 
-        source = pdfium.PdfDocument(str(page_path))
-        try:
-            page = source[0]
-            bitmap = page.render(scale=RENDER_DPI / 72.0)
+        # pypdfium2 is not safe for concurrent renders. Serialize all PDF
+        # page renders in this process so worker threads do not crash.
+        with _RENDER_LOCK:
+            source = pdfium.PdfDocument(str(page_path))
             try:
-                image = bitmap.to_pil().convert("RGB")
+                page = source[0]
+                bitmap = page.render(scale=RENDER_DPI / 72.0)
+                try:
+                    image = bitmap.to_pil().convert("RGB")
+                finally:
+                    bitmap.close()
             finally:
-                bitmap.close()
-        finally:
-            source.close()
+                source.close()
     else:
         with Image.open(page_path) as opened:
             image = opened.convert("RGB")
@@ -177,13 +184,19 @@ def measure_text(text: str) -> TextMetrics:
 
 
 def gate_config_for_file(
-    config: QualityGateConfig, file_name: str
+    config: QualityGateConfig, file_name: str, caption: str = ""
 ) -> QualityGateConfig:
-    """Turn the gate off when the file type is not in config.doc_types."""
+    """Turn the gate off when the file type is not in config.doc_types.
+
+    Also mark presentation files, because slides can be mostly blank or
+    image-only and must not trigger the low_words rule.
+    """
     if not config.enabled:
         return config
     if detect_document_type(file_name) not in config.doc_types:
         return replace(config, enabled=False)
+    if detect_presentation(file_name, caption):
+        return replace(config, presentation=True)
     return config
 
 
@@ -224,12 +237,25 @@ def evaluate_gate(
     ):
         return GateResult(GATE_BLANK, measurements=measurements)
 
+    structure = analyze_page_structure(text)
+    measurements.update(
+        {
+            "table_count": float(structure.table_count),
+            "table_rows": float(structure.table_rows),
+            "table_empty_cell_ratio": structure.table_empty_cell_ratio,
+            "short_line_ratio": structure.short_line_ratio,
+            "glued_numbers": float(structure.glued_numbers),
+            "repeated_line_ratio": structure.repeated_line_ratio,
+        }
+    )
+
     rules: list[str] = []
     if text_metrics.extracted_character_count == 0:
         rules.append("zero_characters")
     is_first_or_last_page = page_number in (1, total_pages)
     if (
-        not is_first_or_last_page
+        not config.presentation
+        and not is_first_or_last_page
         and text_metrics.extracted_word_count < config.min_words
     ):
         rules.append("low_words")
@@ -245,5 +271,26 @@ def evaluate_gate(
         < config.low_chars_for_visual
     ):
         rules.append("dark_regions_low_text")
+    if structure.table_count:
+        if structure.table_rows < config.min_table_rows:
+            rules.append("table_low_rows")
+        if structure.table_empty_cell_ratio > config.max_empty_table_cell_ratio:
+            rules.append("table_empty_cells")
+        if structure.table_bad_numeric:
+            rules.append("table_bad_numeric")
+        if structure.table_bad_shape:
+            rules.append("table_bad_shape")
+    if (
+        not config.presentation
+        and structure.short_line_ratio > config.max_short_line_ratio
+    ):
+        rules.append("many_short_lines")
+    if structure.glued_numbers:
+        rules.append("glued_number")
+    if (
+        structure.repeated_lines >= 2
+        and structure.repeated_line_ratio > config.max_repeated_line_ratio
+    ):
+        rules.append("repeated_lines")
     status = GATE_RETRY if rules else GATE_PASS
     return GateResult(status, tuple(rules), measurements)
