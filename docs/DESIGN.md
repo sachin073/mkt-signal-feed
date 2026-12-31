@@ -119,7 +119,7 @@ mkt-signal-feed/
   README.md
   WORKING-RULES.md
   pyproject.toml       uv project and package metadata
-  config.example.toml
+  config.toml
   .env.example
   .gitignore
   docs/

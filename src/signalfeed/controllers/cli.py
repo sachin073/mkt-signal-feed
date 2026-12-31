@@ -32,6 +32,7 @@ from signalfeed.logs import setup_logging
 from signalfeed.models import RawPost
 from signalfeed.persistence.store import Store
 from signalfeed.services.batch_download import run_download_cycle
+from signalfeed.services.cleanup import clean_data
 from signalfeed.services.company_ocr import run_company_ocr
 from signalfeed.services.deliver import select_unsent_posts, send_digest
 from signalfeed.services.digest import (
@@ -116,6 +117,15 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Run one download cycle and exit instead of scheduling hourly.",
     )
+    clean_parser = subparsers.add_parser(
+        "clean",
+        help="Delete stored data for a fresh run (posts, media, downloads, logs).",
+    )
+    clean_parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="Confirm the delete. Without it the command lists files only.",
+    )
     subparsers.add_parser(
         "run",
         help=(
@@ -132,6 +142,7 @@ def _pipeline_steps(config: AppConfig) -> tuple[tuple[str, bool], ...]:
         ("Docling", True),
         ("Quality gate", ocr.quality.enabled),
         ("Local VLM", ocr.fallback_local.enabled),
+        ("Google", ocr.fallback_google.enabled),
         ("LlamaParse", ocr.fallback_llamaparse.enabled),
         ("Cloud VLM", ocr.fallback_cloud.enabled),
         ("Manual review", True),
@@ -252,6 +263,7 @@ def _run_company_ocr(config: AppConfig, progress: object | None = None):
         quality=config.ocr.quality,
         fallback_local=config.ocr.fallback_local,
         fallback_llamaparse=config.ocr.fallback_llamaparse,
+        fallback_google=config.ocr.fallback_google,
         fallback_cloud=config.ocr.fallback_cloud,
         progress=progress,
     )
@@ -271,6 +283,7 @@ def _run_telegram_ocr(config: AppConfig, *, force: bool = False):
             quality=config.ocr.quality,
             fallback_local=config.ocr.fallback_local,
             fallback_llamaparse=config.ocr.fallback_llamaparse,
+            fallback_google=config.ocr.fallback_google,
             fallback_cloud=config.ocr.fallback_cloud,
         )
 
@@ -280,7 +293,8 @@ def _print_ocr_result(result, company_result=None) -> None:
         print(line)
     print(
         f"ocr done: processed {result.processed}, failed {result.failed}, "
-        f"manual review pages {result.review}"
+        f"manual review pages {result.review}, "
+        f"error calls {result.failed_calls}"
     )
     if company_result is not None:
         for line in company_result.lines:
@@ -288,7 +302,8 @@ def _print_ocr_result(result, company_result=None) -> None:
         print(
             f"company ocr done: processed {company_result.processed}, "
             f"failed {company_result.failed}, manual review pages "
-            f"{company_result.review}, skipped {company_result.skipped}"
+            f"{company_result.review}, skipped {company_result.skipped}, "
+            f"error calls {company_result.failed_calls}"
         )
 
 
@@ -316,6 +331,16 @@ def _cmd_ocr(config_path: str, force: bool = False) -> int:
     company_result = _run_company_ocr(config, progress=dashboard.progress)
     dashboard.company_ocr_finished(company_result)
     dashboard.print_once()
+    print(
+        f"ocr done: processed {result.processed}, failed {result.failed}, "
+        f"manual review pages {result.review}, error calls {result.failed_calls}"
+    )
+    print(
+        f"company ocr done: processed {company_result.processed}, "
+        f"failed {company_result.failed}, manual review pages "
+        f"{company_result.review}, skipped {company_result.skipped}, "
+        f"error calls {company_result.failed_calls}"
+    )
     return 1 if result.failed else 0
 
 
@@ -408,7 +433,8 @@ def _make_download_cycle(
                 print(
                     f"company ocr done: processed {company_result.processed}, "
                     f"failed {company_result.failed}, manual review pages "
-                    f"{company_result.review}, skipped {company_result.skipped}"
+                    f"{company_result.review}, skipped {company_result.skipped}, "
+                    f"error calls {company_result.failed_calls}"
                 )
 
     return run_cycle
@@ -651,6 +677,23 @@ def _cmd_run(config_path: str) -> int:
     return 0
 
 
+def _cmd_clean(config_path: str, yes: bool = False) -> int:
+    config = load_config(config_path)
+    if not yes:
+        print(
+            "clean removes data/store, Telegram media, ignored files, "
+            "Screener downloads, the batch status log and empties "
+            "data/signalfeed.log."
+        )
+        print("Run 'clean --yes' to delete. Nothing was deleted.")
+        return 0
+    result = clean_data(config)
+    print(f"clean done: removed {len(result.removed)} item(s)")
+    if result.kept_log:
+        print(f"emptied log file: {result.kept_log}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -667,6 +710,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_send(args.config, max_messages=args.max_messages)
         if args.command == "download":
             return _cmd_download(args.config, once=args.once)
+        if args.command == "clean":
+            return _cmd_clean(args.config, yes=args.yes)
         if args.command == "run":
             return _cmd_run(args.config)
     except (

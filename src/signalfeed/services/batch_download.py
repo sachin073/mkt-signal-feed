@@ -120,6 +120,7 @@ def run_download_cycle(
         store,
         status_log,
         lookback_days=stock_config.lookback_days,
+        document_lookback_quarters=stock_config.document_lookback_quarters,
         now=now,
         listener=progress,
     )

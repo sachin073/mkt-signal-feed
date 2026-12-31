@@ -43,9 +43,9 @@ PLACEHOLDER_HINTS = (
     "<",
     "...",
 )
+LOCAL_SCAN_FILES = ("config.toml", ".env.example")
 FORBIDDEN_NAMES = {
     ".env",
-    "config.toml",
     "secrets.yaml",
     "secrets.yml",
     "secrets.json",
@@ -102,10 +102,29 @@ def _scan_text(path: str, text: str) -> list[str]:
     return problems
 
 
+def _scan_local_files(scanned: set[str]) -> list[str]:
+    """Scan config files that hold settings and must never hold secrets."""
+    problems: list[str] = []
+    for name in LOCAL_SCAN_FILES:
+        if name in scanned:
+            continue
+        path = Path(name)
+        if not path.is_file():
+            continue
+        try:
+            content = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        problems.extend(_scan_text(name, content))
+    return problems
+
+
 def scan_staged() -> list[str]:
     problems: list[str] = []
+    scanned: set[str] = set()
     files = _git("diff", "--cached", "--name-only", "--diff-filter=ACM")
     for path in [line for line in files.splitlines() if line.strip()]:
+        scanned.add(path)
         if _is_test_path(path):
             continue
         path_problem = _path_problem(path)
@@ -116,13 +135,16 @@ def scan_staged() -> list[str]:
         except subprocess.CalledProcessError:
             continue
         problems.extend(_scan_text(path, content))
+    problems.extend(_scan_local_files(scanned))
     return problems
 
 
 def scan_tracked() -> list[str]:
     problems: list[str] = []
+    scanned: set[str] = set()
     files = _git("ls-files")
     for path in [line for line in files.splitlines() if line.strip()]:
+        scanned.add(path)
         if _is_test_path(path):
             continue
         path_problem = _path_problem(path)
@@ -136,6 +158,7 @@ def scan_tracked() -> list[str]:
         except OSError:
             continue
         problems.extend(_scan_text(path, content))
+    problems.extend(_scan_local_files(scanned))
     return problems
 
 

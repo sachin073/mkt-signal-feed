@@ -85,6 +85,7 @@ class Dashboard:
             "failed": 0,
             "skipped": 0,
             "review": 0,
+            "failed_calls": 0,
             "telegram": "",
             "ignored": "",
             "ignored_titles": (),
@@ -267,13 +268,15 @@ class Dashboard:
                 failed=getattr(result, "failed", 0),
                 skipped=getattr(result, "skipped", 0),
                 review=getattr(result, "review", 0),
+                failed_calls=getattr(result, "failed_calls", 0),
             )
 
     def telegram_ocr_finished(self, result: object) -> None:
         lines = [
             f"telegram OCR: processed {getattr(result, 'processed', 0)}, "
             f"failed {getattr(result, 'failed', 0)}, "
-            f"review pages {getattr(result, 'review', 0)}"
+            f"review pages {getattr(result, 'review', 0)}, "
+            f"error calls {getattr(result, 'failed_calls', 0)}"
         ]
         for line in getattr(result, "lines", ())[:MAX_PREVIEW_ITEMS]:
             lines.append(_short(str(line), MAX_PREVIEW_CHARS))
@@ -446,7 +449,8 @@ class Dashboard:
             Text(
                 f"company: processed {state['processed']}   "
                 f"failed {state['failed']}   skipped {state['skipped']}   "
-                f"review pages {state['review']}"
+                f"review pages {state['review']}   "
+                f"error calls {state['failed_calls']}"
             ),
             self.progress.table(),
         ]

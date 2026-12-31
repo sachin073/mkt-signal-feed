@@ -49,6 +49,7 @@ class StockDownloadConfig:
     status_log: Path = Path("logs/batch-job-status.log")
     api_base: str = DEFAULT_SCREENER_API_BASE
     lookback_days: int = 365
+    document_lookback_quarters: int = 4
     request_timeout_seconds: float = 30.0
     max_retries: int = 3
     retry_backoff_seconds: float = 1.0
@@ -92,11 +93,28 @@ class QualityGateConfig:
     enabled: bool = True
     doc_types: tuple[str, ...] = ("investor_presentation",)
     min_words: int = 100
+    # Set by the gate for a presentation file. Presentation slides can be
+    # mostly blank or image-only, so the low_words rule is skipped.
+    presentation: bool = False
+    min_table_rows: int = 3
+    max_empty_table_cell_ratio: float = 0.35
+    max_short_line_ratio: float = 0.6
+    max_repeated_line_ratio: float = 0.1
     high_dark_pixel_ratio: float = 0.15
     high_visual_max_words: int = 20
     large_graphic_area_ratio: float = 0.10
     low_chars_for_visual: int = 50
     blank_dark_pixel_ratio: float = 0.002
+
+
+@dataclass(frozen=True, slots=True)
+class VisionModelConfig:
+    """One model in a vision fallback rotation with its own call limits."""
+
+    name: str
+    requests_per_minute: int = 0
+    # Calls that may run at the same time on this model. 0 = no extra limit.
+    parallel_requests: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,10 +124,15 @@ class FallbackConfig:
     enabled: bool = False
     base_url: str = ""
     model: str = ""
+    models: tuple[VisionModelConfig, ...] = ()
     api_key_env: str = ""
     api_key: str = field(default="", repr=False)
     timeout_seconds: int = 120
     max_output_tokens: int = 1500
+    requests_per_minute: int = 0
+    prompt: str = ""
+    max_attempts: int = 3
+    error_wait_seconds: int = 30
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +160,15 @@ class OcrConfig:
         api_key_env="LOCAL_VLM_API_KEY",
     )
     fallback_llamaparse: LlamaParseConfig = LlamaParseConfig()
+    fallback_google: FallbackConfig = FallbackConfig(
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        models=(
+            VisionModelConfig("gemma-4-31b-it", 25, 10),
+            VisionModelConfig("gemma-4-26b-a4b-it", 10, 10),
+        ),
+        api_key_env="GOOGLE_AI_API_KEY",
+        requests_per_minute=10,
+    )
     fallback_cloud: FallbackConfig = FallbackConfig(
         base_url="https://api.openai.com/v1",
         model="",
@@ -179,6 +211,23 @@ def _load_quality(raw: Mapping[str, object]) -> QualityGateConfig:
         enabled=bool(raw.get("enabled", defaults.enabled)),
         doc_types=doc_types,
         min_words=int(raw.get("min_words", defaults.min_words)),
+        min_table_rows=int(
+            raw.get("min_table_rows", defaults.min_table_rows)
+        ),
+        max_empty_table_cell_ratio=float(
+            raw.get(
+                "max_empty_table_cell_ratio",
+                defaults.max_empty_table_cell_ratio,
+            )
+        ),
+        max_short_line_ratio=float(
+            raw.get("max_short_line_ratio", defaults.max_short_line_ratio)
+        ),
+        max_repeated_line_ratio=float(
+            raw.get(
+                "max_repeated_line_ratio", defaults.max_repeated_line_ratio
+            )
+        ),
         high_dark_pixel_ratio=float(
             raw.get("high_dark_pixel_ratio", defaults.high_dark_pixel_ratio)
         ),
@@ -197,6 +246,44 @@ def _load_quality(raw: Mapping[str, object]) -> QualityGateConfig:
     )
 
 
+def _load_models(
+    raw_models: object,
+    default_requests_per_minute: int,
+    section: str,
+) -> tuple[VisionModelConfig, ...]:
+    """Read model entries. A string uses the section call limit."""
+    if isinstance(raw_models, str):
+        raw_models = [raw_models]
+    models: list[VisionModelConfig] = []
+    for item in raw_models or []:
+        parallel_requests = 0
+        if isinstance(item, Mapping):
+            name = str(item.get("name", "")).strip()
+            requests_per_minute = int(
+                item.get("requests_per_minute", default_requests_per_minute)
+            )
+            parallel_requests = int(item.get("parallel_requests", 0))
+        else:
+            name = str(item).strip()
+            requests_per_minute = default_requests_per_minute
+        if not name:
+            continue
+        if requests_per_minute < 0:
+            raise ConfigError(
+                f"ocr.{section} model {name}: "
+                "requests_per_minute must be 0 or more."
+            )
+        if parallel_requests < 0:
+            raise ConfigError(
+                f"ocr.{section} model {name}: "
+                "parallel_requests must be 0 or more."
+            )
+        models.append(
+            VisionModelConfig(name, requests_per_minute, parallel_requests)
+        )
+    return tuple(models)
+
+
 def _load_fallback(
     raw: Mapping[str, object],
     defaults: FallbackConfig,
@@ -204,26 +291,43 @@ def _load_fallback(
     *,
     section: str,
     key_required: bool,
+    prompt_required: bool = False,
 ) -> FallbackConfig:
     enabled = bool(raw.get("enabled", defaults.enabled))
     base_url = str(raw.get("base_url", defaults.base_url)).strip().rstrip("/")
     model = str(raw.get("model", defaults.model)).strip()
+    requests_per_minute = int(
+        raw.get("requests_per_minute", defaults.requests_per_minute)
+    )
+    if requests_per_minute < 0:
+        raise ConfigError(
+            f"ocr.{section}.requests_per_minute must be 0 or more."
+        )
+    models = _load_models(
+        raw.get("models", list(defaults.models)),
+        requests_per_minute,
+        section,
+    )
     api_key_env = str(raw.get("api_key_env", defaults.api_key_env)).strip()
     api_key = env_vars.get(api_key_env, "").strip() if api_key_env else ""
     if enabled and not base_url:
         raise ConfigError(f"ocr.{section}.base_url is empty.")
-    if enabled and not model:
+    if enabled and not model and not models:
         raise ConfigError(
-            f"ocr.{section}.model is empty. Set a model in config.toml."
+            f"ocr.{section}.models is empty. Set a model in config.toml."
         )
     if enabled and key_required and not api_key:
         raise ConfigError(
             f"{api_key_env} is not set. Put it in .env or the environment."
         )
+    prompt = str(raw.get("prompt", defaults.prompt)).strip()
+    if enabled and prompt_required and not prompt:
+        raise ConfigError(f"ocr.{section}.prompt is empty.")
     return FallbackConfig(
         enabled=enabled,
         base_url=base_url,
         model=model,
+        models=models,
         api_key_env=api_key_env,
         api_key=api_key,
         timeout_seconds=int(
@@ -231,6 +335,15 @@ def _load_fallback(
         ),
         max_output_tokens=int(
             raw.get("max_output_tokens", defaults.max_output_tokens)
+        ),
+        requests_per_minute=requests_per_minute,
+        prompt=prompt,
+        max_attempts=max(
+            1, int(raw.get("max_attempts", defaults.max_attempts))
+        ),
+        error_wait_seconds=max(
+            0,
+            int(raw.get("error_wait_seconds", defaults.error_wait_seconds)),
         ),
     )
 
@@ -255,7 +368,8 @@ def _load_llama_parse(
         base_url=base_url,
         api_key_env=api_key_env,
         api_key=api_key,
-        tier=str(raw.get("tier", defaults.tier)).strip() or defaults.tier,
+        tier=str(raw.get("tier", defaults.tier)).strip().lower()
+        or defaults.tier,
         timeout_seconds=int(raw.get("timeout_seconds", defaults.timeout_seconds)),
         max_wait_seconds=int(
             raw.get("max_wait_seconds", defaults.max_wait_seconds)
@@ -292,10 +406,7 @@ def load_config(
     if env_path is None:
         env_path = config_path.parent / DEFAULT_ENV_PATH
     if not config_path.is_file():
-        raise ConfigError(
-            f"Config file not found: {config_path}. "
-            "Copy config.example.toml to config.toml."
-        )
+        raise ConfigError(f"Config file not found: {config_path}.")
     with config_path.open("rb") as fh:
         raw = tomllib.load(fh)
 
@@ -317,6 +428,7 @@ def load_config(
     quality_raw = ocr_raw.get("quality", {})
     local_raw = ocr_raw.get("fallback_local", {})
     llamaparse_raw = ocr_raw.get("fallback_llamaparse", {})
+    google_raw = ocr_raw.get("fallback_google", {})
     cloud_raw = ocr_raw.get("fallback_cloud", {})
     twitter_raw = raw.get("twitter", {})
     stocks_raw = raw.get("stocks", {})
@@ -389,11 +501,20 @@ def load_config(
                 env_vars,
                 section="fallback_local",
                 key_required=False,
+                prompt_required=True,
             ),
             fallback_llamaparse=_load_llama_parse(
                 llamaparse_raw,
                 ocr_defaults.fallback_llamaparse,
                 env_vars,
+            ),
+            fallback_google=_load_fallback(
+                google_raw,
+                ocr_defaults.fallback_google,
+                env_vars,
+                section="fallback_google",
+                key_required=True,
+                prompt_required=True,
             ),
             fallback_cloud=_load_fallback(
                 cloud_raw,
@@ -401,6 +522,7 @@ def load_config(
                 env_vars,
                 section="fallback_cloud",
                 key_required=True,
+                prompt_required=True,
             ),
         ),
         twitter=TwitterConfig(
@@ -438,6 +560,9 @@ def load_config(
                 stocks_raw.get("api_base", DEFAULT_SCREENER_API_BASE)
             ).rstrip("/"),
             lookback_days=int(stocks_raw.get("lookback_days", 365)),
+            document_lookback_quarters=int(
+                stocks_raw.get("document_lookback_quarters", 4)
+            ),
             request_timeout_seconds=float(
                 stocks_raw.get("request_timeout_seconds", 30.0)
             ),

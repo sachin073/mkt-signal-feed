@@ -134,6 +134,58 @@ def _within_lookback(
     return date_value >= cutoff
 
 
+def _fiscal_quarter_index(year: int, month: int) -> int:
+    """Return a running quarter number for an Indian fiscal quarter."""
+    if month >= 4:
+        fiscal_year = year + 1
+        quarter = (month - 4) // 3 + 1
+    else:
+        fiscal_year = year
+        quarter = 4
+    return fiscal_year * 4 + quarter - 1
+
+
+def _document_quarter(
+    reporting_period: str, published_at: str
+) -> int | None:
+    """Find the fiscal quarter of a document, or None when unknown."""
+    period = reporting_period.strip().lower()
+    if period.startswith("q") and "_fy" in period:
+        try:
+            quarter = int(period[1])
+            year = int(period.split("_fy", 1)[1])
+        except ValueError:
+            return None
+        if 1 <= quarter <= 4:
+            return (2000 + year) * 4 + quarter - 1
+    text = published_at.strip()
+    if not text:
+        return None
+    try:
+        if len(text) >= 10:
+            date_value = datetime.fromisoformat(text[:10])
+        else:
+            date_value = datetime.fromisoformat(text[:7] + "-01")
+    except ValueError:
+        return None
+    return _fiscal_quarter_index(date_value.year, date_value.month)
+
+
+def _within_quarter_lookback(
+    reporting_period: str,
+    published_at: str,
+    quarters: int,
+    now: datetime,
+) -> bool:
+    if quarters <= 0:
+        return True
+    quarter_index = _document_quarter(reporting_period, published_at)
+    if quarter_index is None:
+        return True
+    current = _fiscal_quarter_index(now.year, now.month)
+    return quarter_index > current - quarters
+
+
 class CompanyDownloader:
     """Run all four download categories for one company."""
 
@@ -146,6 +198,7 @@ class CompanyDownloader:
         status_log: BatchStatusLog,
         *,
         lookback_days: int = 365,
+        document_lookback_quarters: int = 4,
         now: datetime | None = None,
         listener: DownloadProgressListener | None = None,
     ) -> None:
@@ -156,8 +209,8 @@ class CompanyDownloader:
         self._store = store
         self._status_log = status_log
         self._lookback_days = lookback_days
+        self._document_lookback_quarters = document_lookback_quarters
         self._now = now or datetime.now(timezone.utc)
-        self._listener = listener or NullDownloadProgress()
 
     def run(self, company: StockCompany, batch_number: int) -> CompanyResult:
         self._listener.company_started(company.name)
@@ -328,7 +381,7 @@ class CompanyDownloader:
         category: str,
         batch_number: int,
     ) -> CategoryResult:
-        downloaded = existing = failed = 0
+        downloaded = skipped = existing = failed = 0
         errors: list[str] = []
         download_type = DOWNLOAD_TYPES[category]
         try:
@@ -350,6 +403,16 @@ class CompanyDownloader:
 
         self._listener.files_found(company.name, len(documents))
         for document in documents:
+            if category in (CATEGORY_PRESENTATION, CATEGORY_CONCALL) and (
+                not _within_quarter_lookback(
+                    document.reporting_period,
+                    document.published_at,
+                    self._document_lookback_quarters,
+                    self._now,
+                )
+            ):
+                skipped += 1
+                continue
             original = build_original_name(
                 document.file_name,
                 document.title,
@@ -392,6 +455,7 @@ class CompanyDownloader:
             batch_number,
             category,
             downloaded=downloaded,
+            skipped=skipped,
             existing=existing,
             failed=failed,
             errors=errors,

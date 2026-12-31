@@ -29,6 +29,18 @@ When the user asks for status (for example "status", "where are we", or from a p
 5. Start with the most important line. Use short sentences and one idea per sentence.
 6. If the computer is unreachable, say so. Do not claim a check passed without seeing the output.
 
+## Stock download logic (behaviour)
+
+This describes what the `download` job does, not how the code is written.
+
+1. The job reads the stock list from `config/stocks.csv` and opens each company page on Screener. It then handles four categories: announcements, investor presentations (PPT), concall transcripts, and shareholding patterns.
+2. **Announcements** are filtered in two steps. First, the static rules in `config/announcement-rules.yaml` decide whether the title is downloaded or skipped. Second, an announcement with a date older than `[stocks] lookback_days` is skipped. A value of 0 means no date cut-off. An announcement without a date is not skipped by this check.
+3. **Concall transcripts and investor presentations** are limited by quarter, not by days. `[stocks] document_lookback_quarters` sets how many quarters back the job looks, counted from the current quarter. A file with an older reporting quarter is skipped and logged as skipped. A value of 0 means no quarter cut-off. If a file has no reporting quarter and no date, the job downloads it.
+4. The quarter of a file comes from its reporting period on the page (for example `Q2 FY26`). If that is missing, the date shown next to the file is used. The fiscal quarter follows the Indian year, which starts in April.
+5. **Shareholding patterns** have no date or quarter cut-off. Every file found on the page is downloaded.
+6. A file that is already saved is not downloaded again. A second run counts it as existing.
+7. Every file is saved under `data/screener/company/<Stock_Name>/` with a type prefix: `announcement_<rule>`, `investor_presentation`, `concall_transcript`, or `shareholding`.
+
 ## Test layout
 
 - Unit tests mirror the source path. For `src/signalfeed/services/digest.py`, the test is `tests/unit/services/test_digest.py`. For `src/signalfeed/persistence/store.py`, the test is `tests/unit/persistence/test_store.py`.

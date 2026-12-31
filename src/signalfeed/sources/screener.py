@@ -291,7 +291,9 @@ class ScreenerSource:
                 continue
             seen.add(url)
             title = _clean(node_text(anchor)) or _file_name_from_url(url)
-            combined = f"{context} {title} {url}"
+            row = nearest_ancestor(anchor, {"li", "tr"})
+            row_text = _clean(node_text(row)) if row is not None else ""
+            combined = f"{context} {row_text} {title} {url}"
             documents.append(
                 DiscoveredDocument(
                     stock=company.name,
@@ -300,7 +302,7 @@ class ScreenerSource:
                     url=url,
                     file_name=_file_name_from_url(url),
                     published_at=_extract_date(combined)
-                    or _extract_month_year(context),
+                    or _extract_month_year(combined),
                     reporting_period=_extract_period(combined),
                     identifier=str(anchor.attrs.get("data-id") or url),
                 )

@@ -15,7 +15,11 @@ from collections import Counter
 MAX_BLOCK_CHARS = 1200
 MIN_DUPLICATE_CHARS = 30
 MAX_NOISE_LINE_CHARS = 100
+MIN_PASSED_PAGE_WORDS = 10
+MIN_PRESENTATION_DUPLICATE_CHARS = 20
+PAGE_SEPARATOR = "---"
 TRANSCRIPT_WORDS = ("concall", "transcript", "earnings call", "analyst call")
+PRESENTATION_WORDS = ("presentation", "investor", "ppt", "slide")
 
 PAGE_NUMBER_RE = re.compile(r"^page\s+\d+\s*(?:of|/)\s*\d+$", re.I)
 LOGO_RE = re.compile(r"^\|[A-Z][A-Z0-9&.\-]{1,24}$")
@@ -27,6 +31,11 @@ SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 LIST_LINE_RE = re.compile(r"^(?:[-*+]\s+|\d+[.)]\s+)")
 QUARTER_RE = re.compile(r"\bQ[1-4]\s*FY\s?\d{2,4}\b", re.I)
 TABLE_SEPARATOR_RE = re.compile(r"^:?-+:?$")
+GLUED_WORD_RE = re.compile(
+    r"(?<![A-Za-z])"
+    r"(in|a|of|to|by|and|for|from|at|on|with|since|over|about|around|nearly)"
+    r"(?=\d)"
+)
 
 
 def _normalize_line(line: str) -> str:
@@ -162,6 +171,40 @@ def _dedupe_page_lines(lines: list[str]) -> list[str]:
     return kept
 
 
+def _fix_glued_numbers(text: str) -> str:
+    """Put a space between a small word and a number: in2025 -> in 2025."""
+    return GLUED_WORD_RE.sub(r"\1 ", text)
+
+
+def _slide_line_key(line: str) -> str:
+    """Normalize a slide line for duplicate checks on the same page."""
+    text = LIST_LINE_RE.sub("", html.unescape(line).strip())
+    text = re.sub(r"^#+\s*", "", text)
+    return " ".join(text.split()).lower()
+
+
+def _dedupe_slide_lines(lines: list[str]) -> list[str]:
+    """Drop a short line that repeats on the same slide."""
+    seen: set[str] = set()
+    kept: list[str] = []
+    for line in lines:
+        key = _slide_line_key(line)
+        if (
+            len(key) >= MIN_PRESENTATION_DUPLICATE_CHARS
+            and key in seen
+        ):
+            continue
+        if len(key) >= MIN_PRESENTATION_DUPLICATE_CHARS:
+            seen.add(key)
+        kept.append(line)
+    return kept
+
+
+def is_short_passed_page(text: str, gate_status: str) -> bool:
+    """Return True when a page passed the gate but has too few words."""
+    return gate_status == "PASS" and len(text.split()) < MIN_PASSED_PAGE_WORDS
+
+
 def _join_pages(pages: list[list[str]]) -> list[str]:
     """Join pages and repair a sentence cut by a page break."""
     merged: list[str] = []
@@ -243,6 +286,12 @@ def _count_speaker_turns(pages: list[str]) -> int:
     return count
 
 
+def detect_presentation(file_name: str, caption: str = "") -> bool:
+    """Return True when the file name or caption says it is a PPT."""
+    lowered = f"{file_name} {caption}".lower()
+    return any(word in lowered for word in PRESENTATION_WORDS)
+
+
 def detect_transcript(
     file_name: str, caption: str, pages: list[str]
 ) -> bool:
@@ -250,6 +299,8 @@ def detect_transcript(
     lowered = f"{file_name} {caption}".lower()
     if any(word in lowered for word in TRANSCRIPT_WORDS):
         return True
+    if detect_presentation(file_name, caption):
+        return False
     return _count_speaker_turns(pages) >= 2
 
 
@@ -272,7 +323,7 @@ def _paragraph_blocks(text: str, transcript: bool) -> list[tuple[str, str]]:
 
 
 def _build_blocks(
-    lines: list[str], transcript: bool
+    lines: list[str], transcript: bool, *, keep_lines: bool = False
 ) -> list[tuple[str, str]]:
     blocks: list[tuple[str, str]] = []
     paragraph: list[str] = []
@@ -304,10 +355,13 @@ def _build_blocks(
             blocks.append(("raw", "\n".join(fence)))
             continue
         if _is_heading(line):
-            flush()
-            blocks.append(("raw", line))
-            index += 1
-            continue
+            heading_text = line.lstrip("#").strip()
+            if not (keep_lines and heading_text[:1].islower()):
+                flush()
+                blocks.append(("raw", line))
+                index += 1
+                continue
+            line = heading_text
         if _is_table_line(line):
             flush()
             rows: list[str] = []
@@ -323,6 +377,12 @@ def _build_blocks(
                 items.append(lines[index])
                 index += 1
             blocks.append(("raw", "\n".join(items)))
+            continue
+        if keep_lines:
+            flush()
+            fixed = _fix_glued_numbers(line)
+            blocks.extend(("text", part) for part in _split_text(fixed))
+            index += 1
             continue
         paragraph.append(line)
         index += 1
@@ -354,6 +414,7 @@ def clean_markdown(
     texts = [page for page in pages if page]
     if not texts:
         return ""
+    presentation = detect_presentation(file_name, caption)
     if transcript is None:
         transcript = detect_transcript(file_name, caption, texts)
     page_lines = [_page_lines(text) for text in texts]
@@ -363,8 +424,23 @@ def clean_markdown(
     cleaned_pages = [
         _dedupe_page_lines(_drop_noise(lines, noise)) for lines in page_lines
     ]
-    lines = _join_pages(cleaned_pages)
-    blocks = _drop_duplicates(_build_blocks(lines, transcript))
+    if presentation:
+        cleaned_pages = [_dedupe_slide_lines(lines) for lines in cleaned_pages]
+    if transcript:
+        lines = _join_pages(cleaned_pages)
+        blocks = _build_blocks(lines, transcript)
+    else:
+        blocks = []
+        for lines in cleaned_pages:
+            page_blocks = _build_blocks(
+                lines, transcript, keep_lines=presentation
+            )
+            if not page_blocks:
+                continue
+            if blocks:
+                blocks.append(("raw", PAGE_SEPARATOR))
+            blocks.extend(page_blocks)
+    blocks = _drop_duplicates(blocks)
     return "\n\n".join(block for _, block in blocks)
 
 
